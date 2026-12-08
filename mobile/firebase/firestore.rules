@@ -1,0 +1,110 @@
+rules_version = '2';
+// Parichayam Cafe & Restaurant — Firestore security rules.
+// Orders, payments, prices and status changes are written ONLY by Cloud Functions (Admin SDK bypasses rules).
+// Roles come from custom claims set with functions/scripts/setRole.ts, never from client-written data.
+service cloud.firestore {
+  match /databases/{db}/documents {
+    function signedIn() { return request.auth != null; }
+    function role() { return (signedIn() && ('role' in request.auth.token)) ? request.auth.token.role : ''; }
+    function isAdmin() { return role() == 'admin'; }
+    function isStaff() { return role() == 'admin' || role() == 'staff'; }
+    function isOwner(uid) { return signedIn() && request.auth.uid == uid; }
+    function onlyKeys(allowed) { return request.resource.data.keys().hasOnly(allowed); }
+    function changedOnly(allowed) { return request.resource.data.diff(resource.data).affectedKeys().hasOnly(allowed); }
+    function str(v, max) { return v is string && v.size() <= max; }
+
+    // ---- Public catalogue
+    match /menu_items/{id} {
+      allow read: if true;
+      allow write: if isAdmin()
+        && (request.method == 'delete' || (
+             request.resource.data.name is string && request.resource.data.name.size() >= 2 && request.resource.data.name.size() <= 80
+          && request.resource.data.price is int && request.resource.data.price > 0 && request.resource.data.price <= 100000
+          && request.resource.data.available is bool));
+    }
+    match /app_settings/{id} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+    match /coupons/{code} {
+      allow read: if (resource.data.public == true && resource.data.active == true) || isAdmin();
+      allow write: if isAdmin();
+    }
+
+    // ---- Users
+    match /users/{uid} {
+      allow read: if isOwner(uid) || isStaff();
+      allow create: if isOwner(uid)
+        && onlyKeys(['name', 'email', 'phone', 'createdAt', 'updatedAt', 'fcmTokens'])
+        && (!('name' in request.resource.data) || str(request.resource.data.name, 60))
+        && (!('email' in request.resource.data) || str(request.resource.data.email, 120))
+        && (!('phone' in request.resource.data) || request.resource.data.phone == request.auth.token.phone_number);
+      allow update: if isOwner(uid)
+        && changedOnly(['name', 'email', 'updatedAt', 'fcmTokens', 'phone', 'createdAt'])
+        && (!('createdAt' in resource.data) || request.resource.data.createdAt == resource.data.createdAt)
+        && (!('name' in request.resource.data) || str(request.resource.data.name, 60))
+        && (!('email' in request.resource.data) || str(request.resource.data.email, 120))
+        && (!('phone' in request.resource.data) || request.resource.data.phone == request.auth.token.phone_number
+            || request.resource.data.phone == resource.data.get('phone', null))
+        && (!('fcmTokens' in request.resource.data) || (request.resource.data.fcmTokens is list && request.resource.data.fcmTokens.size() <= 10));
+      allow delete: if false;
+
+      match /addresses/{addressId} {
+        allow read, delete: if isOwner(uid);
+        allow create, update: if isOwner(uid)
+          && onlyKeys(['label', 'name', 'phone', 'line', 'hostel', 'landmark', 'lat', 'lng'])
+          && str(request.resource.data.line, 300) && str(request.resource.data.name, 60) && str(request.resource.data.phone, 15)
+          && (request.resource.data.lat == null || request.resource.data.lat is number)
+          && (request.resource.data.lng == null || request.resource.data.lng is number);
+      }
+      match /notifications/{id} {
+        allow read: if isOwner(uid);
+        allow update: if isOwner(uid) && changedOnly(['read']) && request.resource.data.read == true;
+        allow create, delete: if false;
+      }
+    }
+
+    // ---- Orders: read-only for clients. All writes go through Cloud Functions.
+    match /orders/{orderId} {
+      allow read: if isStaff() || (signedIn() && resource.data.userId == request.auth.uid);
+      allow write: if false;
+    }
+    match /counters/{id} { allow read, write: if false; }
+    match /idempotency/{id} { allow read, write: if false; }
+
+    // ---- Reviews: one per completed order, by the order's customer.
+    match /reviews/{orderId} {
+      allow read: if isStaff() || (signedIn() && resource.data.userId == request.auth.uid);
+      allow create: if signedIn()
+        && request.resource.data.userId == request.auth.uid
+        && request.resource.data.orderId == orderId
+        && onlyKeys(['orderId', 'userId', 'rating', 'comment', 'items', 'createdAt'])
+        && request.resource.data.rating is int && request.resource.data.rating >= 1 && request.resource.data.rating <= 5
+        && str(request.resource.data.comment, 500)
+        && get(/databases/$(db)/documents/orders/$(orderId)).data.userId == request.auth.uid
+        && get(/databases/$(db)/documents/orders/$(orderId)).data.status == 'COMPLETED';
+      allow update, delete: if false;
+    }
+
+    // ---- Table / party hall / catering requests
+    match /reservations/{id} {
+      allow read: if isStaff() || (signedIn() && resource.data.userId == request.auth.uid);
+      allow create: if signedIn()
+        && request.resource.data.userId == request.auth.uid
+        && onlyKeys(['userId', 'type', 'date', 'time', 'guests', 'name', 'phone', 'notes', 'status', 'adminNote', 'createdAt'])
+        && request.resource.data.status == 'PENDING' && request.resource.data.adminNote == ''
+        && request.resource.data.type in ['TABLE', 'BIRTHDAY', 'FAMILY', 'COLLEGE', 'PARTY_HALL', 'CATERING']
+        && request.resource.data.guests is int && request.resource.data.guests >= 1
+        && request.resource.data.guests <= (request.resource.data.type == 'CATERING' ? 1000 : 50)
+        && str(request.resource.data.date, 10) && str(request.resource.data.time, 5)
+        && str(request.resource.data.name, 60) && str(request.resource.data.phone, 15) && str(request.resource.data.notes, 500);
+      // Customers may only cancel their own pending/confirmed request; staff use the updateReservation function.
+      allow update: if signedIn() && resource.data.userId == request.auth.uid
+        && changedOnly(['status']) && request.resource.data.status == 'CANCELLED'
+        && resource.data.status in ['PENDING', 'CONFIRMED'];
+      allow delete: if false;
+    }
+
+    match /{document=**} { allow read, write: if false; }
+  }
+}

@@ -1,0 +1,8 @@
+.firebaserc
+functions/node_modules/
+functions/lib/
+functions/.secret.local
+functions/.env*
+functions/service-account*.json
+*-debug.log
+node_modules/

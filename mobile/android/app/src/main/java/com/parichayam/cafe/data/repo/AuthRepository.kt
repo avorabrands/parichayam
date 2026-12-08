@@ -1,0 +1,158 @@
+package com.parichayam.cafe.data.repo
+
+import android.app.Activity
+import com.google.firebase.FirebaseException
+import com.google.firebase.auth.FirebaseAuthInvalidCredentialsException
+import com.google.firebase.auth.PhoneAuthCredential
+import com.google.firebase.auth.PhoneAuthOptions
+import com.google.firebase.auth.PhoneAuthProvider
+import com.google.firebase.firestore.FieldValue
+import com.google.firebase.firestore.ListenerRegistration
+import com.google.firebase.firestore.SetOptions
+import com.google.firebase.messaging.FirebaseMessaging
+import com.parichayam.cafe.data.model.UserProfile
+import com.parichayam.cafe.data.remote.Backend
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.tasks.await
+import java.util.concurrent.TimeUnit
+
+data class SessionUser(val uid: String, val phone: String?, val role: String?) {
+    val isStaff: Boolean get() = role == "admin" || role == "staff"
+    val isAdmin: Boolean get() = role == "admin"
+}
+
+sealed interface PhoneEvent {
+    data class CodeSent(val verificationId: String, val token: PhoneAuthProvider.ForceResendingToken) : PhoneEvent
+    data object AutoVerified : PhoneEvent
+    data class Failed(val message: String) : PhoneEvent
+}
+
+class AuthRepository(private val scope: CoroutineScope) {
+    private val _user = MutableStateFlow<SessionUser?>(null)
+    val user: StateFlow<SessionUser?> = _user.asStateFlow()
+
+    private val _profile = MutableStateFlow<UserProfile?>(null)
+    /** Null until loaded; a profile with blank name means registration isn't finished. */
+    val profile: StateFlow<UserProfile?> = _profile.asStateFlow()
+
+    private val _profileLoaded = MutableStateFlow(false)
+    val profileLoaded: StateFlow<Boolean> = _profileLoaded.asStateFlow()
+
+    private var profileReg: ListenerRegistration? = null
+
+    init {
+        if (Backend.ready) {
+            Backend.auth.addAuthStateListener { a ->
+                val u = a.currentUser
+                profileReg?.remove(); profileReg = null
+                if (u == null) {
+                    _user.value = null; _profile.value = null; _profileLoaded.value = false
+                } else {
+                    _user.value = SessionUser(u.uid, u.phoneNumber, null)
+                    scope.launch { refreshRole() }
+                    listenProfile(u.uid)
+                    registerPushToken()
+                }
+            }
+        }
+    }
+
+    private fun listenProfile(uid: String) {
+        _profileLoaded.value = false
+        profileReg = Backend.db.collection("users").document(uid).addSnapshotListener { s, _ ->
+            _profileLoaded.value = true
+            _profile.value = s?.takeIf { it.exists() }?.let {
+                UserProfile(
+                    uid = uid,
+                    name = it.getString("name").orEmpty(),
+                    phone = it.getString("phone").orEmpty(),
+                    email = it.getString("email").orEmpty(),
+                    role = it.getString("role"),
+                    createdAt = it.getTimestamp("createdAt")?.toDate()?.time ?: 0L,
+                )
+            }
+        }
+    }
+
+    /** Role comes from a custom claim set by the restaurant owner with the setRole script. */
+    suspend fun refreshRole() {
+        val u = Backend.auth.currentUser ?: return
+        val role = runCatching { u.getIdToken(true).await().claims["role"] as? String }.getOrNull()
+        _user.value = SessionUser(u.uid, u.phoneNumber, role)
+    }
+
+    fun startPhoneVerification(
+        activity: Activity,
+        phone10: String,
+        resendToken: PhoneAuthProvider.ForceResendingToken?,
+        onEvent: (PhoneEvent) -> Unit,
+    ) {
+        if (!Backend.ready) { onEvent(PhoneEvent.Failed(Backend.NOT_CONFIGURED)); return }
+        val callbacks = object : PhoneAuthProvider.OnVerificationStateChangedCallbacks() {
+            override fun onVerificationCompleted(credential: PhoneAuthCredential) {
+                scope.launch {
+                    runCatching { Backend.auth.signInWithCredential(credential).await() }
+                        .onSuccess { onEvent(PhoneEvent.AutoVerified) }
+                        .onFailure { onEvent(PhoneEvent.Failed(it.message ?: "Verification failed")) }
+                }
+            }
+            override fun onVerificationFailed(e: FirebaseException) {
+                onEvent(PhoneEvent.Failed(if (e is FirebaseAuthInvalidCredentialsException) "That mobile number doesn't look right." else e.message ?: "Couldn't send the OTP. Try again."))
+            }
+            override fun onCodeSent(id: String, token: PhoneAuthProvider.ForceResendingToken) {
+                onEvent(PhoneEvent.CodeSent(id, token))
+            }
+        }
+        val builder = PhoneAuthOptions.newBuilder(Backend.auth)
+            .setPhoneNumber("+91$phone10")
+            .setTimeout(60L, TimeUnit.SECONDS)
+            .setActivity(activity)
+            .setCallbacks(callbacks)
+        resendToken?.let { builder.setForceResendingToken(it) }
+        PhoneAuthProvider.verifyPhoneNumber(builder.build())
+    }
+
+    suspend fun verifyCode(verificationId: String, code: String) {
+        val credential = PhoneAuthProvider.getCredential(verificationId, code)
+        Backend.auth.signInWithCredential(credential).await()
+    }
+
+    suspend fun saveProfile(name: String, email: String) {
+        val u = Backend.auth.currentUser ?: error("Please log in again.")
+        val data = mutableMapOf<String, Any?>(
+            "name" to name.trim(), "email" to email.trim(), "phone" to (u.phoneNumber ?: ""),
+            "updatedAt" to FieldValue.serverTimestamp(),
+        )
+        if (_profile.value == null) data["createdAt"] = FieldValue.serverTimestamp()
+        Backend.db.collection("users").document(u.uid).set(data, SetOptions.merge()).await()
+    }
+
+    fun registerPushToken() {
+        val u = Backend.auth.currentUser ?: return
+        FirebaseMessaging.getInstance().token.addOnSuccessListener { token ->
+            Backend.db.collection("users").document(u.uid)
+                .set(mapOf("fcmTokens" to FieldValue.arrayUnion(token)), SetOptions.merge())
+        }
+    }
+
+    /** Server deletes the profile data and the login; then this device signs out. */
+    suspend fun deleteAccount() {
+        Backend.call("deleteAccount", emptyMap())
+        Backend.auth.signOut()
+    }
+
+    fun signOut() {
+        if (!Backend.ready) return
+        val u = Backend.auth.currentUser
+        FirebaseMessaging.getInstance().token.addOnSuccessListener { token ->
+            if (u == null) { Backend.auth.signOut(); return@addOnSuccessListener }
+            Backend.db.collection("users").document(u.uid)
+                .set(mapOf("fcmTokens" to FieldValue.arrayRemove(token)), SetOptions.merge())
+                .addOnCompleteListener { Backend.auth.signOut() }
+        }.addOnFailureListener { Backend.auth.signOut() }
+    }
+}

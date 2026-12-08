@@ -1,0 +1,416 @@
+@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+
+package com.parichayam.cafe.ui.screens
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.Logout
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.MyLocation
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import com.google.android.gms.location.LocationServices
+import com.google.android.gms.location.Priority
+import com.google.android.gms.maps.model.CameraPosition
+import com.google.android.gms.maps.model.LatLng
+import com.google.maps.android.compose.GoogleMap
+import com.google.maps.android.compose.MapUiSettings
+import com.google.maps.android.compose.rememberCameraPositionState
+import com.parichayam.cafe.BuildConfig
+import com.parichayam.cafe.data.model.*
+import com.parichayam.cafe.data.repo.SessionUser
+import com.parichayam.cafe.ui.ProfileViewModel
+import com.parichayam.cafe.ui.components.*
+import com.parichayam.cafe.ui.theme.*
+import com.parichayam.cafe.util.*
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.tasks.await
+
+@Composable
+fun ProfileScreen(
+    user: SessionUser?,
+    profile: UserProfile?,
+    onLogin: () -> Unit,
+    onEditProfile: () -> Unit,
+    onNavigate: (String) -> Unit,
+    onLogout: () -> Unit,
+    onDeleteAccount: suspend () -> String?,
+    contentPadding: PaddingValues,
+) {
+    val context = LocalContext.current
+    var confirmLogout by remember { mutableStateOf(false) }
+    var confirmDelete by remember { mutableStateOf(false) }
+    var deleting by remember { mutableStateOf(false) }
+    var deleteError by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).verticalScroll(rememberScrollState()).padding(bottom = contentPadding.calculateBottomPadding())) {
+        Box(Modifier.fillMaxWidth().background(Forest).statusBarsPadding().padding(20.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Surface(shape = RoundedCornerShape(50), color = Gold, modifier = Modifier.size(60.dp)) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Text(profile?.name?.firstOrNull()?.uppercase() ?: "P", style = MaterialTheme.typography.headlineMedium, color = ForestDark)
+                    }
+                }
+                Spacer(Modifier.width(16.dp))
+                Column(Modifier.weight(1f)) {
+                    if (user == null) {
+                        Text("Hello, guest", style = MaterialTheme.typography.titleLarge, color = Color.White)
+                        Text("Log in to order and track", style = MaterialTheme.typography.bodySmall, color = GoldLight)
+                    } else {
+                        Text(profile?.name?.ifBlank { null } ?: "Your profile", style = MaterialTheme.typography.titleLarge, color = Color.White)
+                        Text(user.phone ?: "", style = MaterialTheme.typography.bodyMedium, color = GoldLight)
+                    }
+                }
+                if (user == null) GoldButton("Log in", onLogin) else IconButton(onClick = onEditProfile) { Icon(Icons.Outlined.Edit, "Edit profile", tint = Color.White) }
+            }
+        }
+        if (user?.isStaff == true) {
+            Card(onClick = { onNavigate("admin") }, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer), modifier = Modifier.padding(16.dp).fillMaxWidth()) {
+                Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Outlined.Dashboard, null); Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("Restaurant dashboard", style = MaterialTheme.typography.titleMedium)
+                        Text(if (user.isAdmin) "Admin access" else "Staff access", style = MaterialTheme.typography.bodySmall)
+                    }
+                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null)
+                }
+            }
+        }
+        val section: @Composable (String) -> Unit = { Text(it, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.secondary, modifier = Modifier.padding(start = 20.dp, top = 20.dp, bottom = 4.dp)) }
+        if (user != null) {
+            section("Account")
+            ListRow(Icons.Outlined.Person, "My profile", profile?.email?.ifBlank { null }, onEditProfile)
+            ListRow(Icons.Outlined.Receipt, "My orders", null, { onNavigate("orders") })
+            ListRow(Icons.Outlined.Home, "Saved addresses", null, { onNavigate("addresses") })
+            ListRow(Icons.Outlined.FavoriteBorder, "Favourite foods", null, { onNavigate("favourites") })
+            ListRow(Icons.Outlined.LocalOffer, "Coupons", null, { onNavigate("coupons") })
+            ListRow(Icons.Outlined.Notifications, "Notifications", null, { onNavigate("notifications") })
+            ListRow(Icons.Outlined.EventSeat, "My bookings", null, { onNavigate("my_bookings") })
+        }
+        section("Restaurant")
+        ListRow(Icons.Outlined.Celebration, "Book a table or party", RestaurantInfo.PARTY_HALL, { onNavigate("booking") })
+        ListRow(Icons.Outlined.Call, "Contact restaurant", "${RestaurantInfo.PHONE_1} · ${RestaurantInfo.PHONE_2}", { context.dial(RestaurantInfo.PHONE_1) })
+        ListRow(Icons.Outlined.SupportAgent, "Help & support", "Call, WhatsApp, FAQs", { onNavigate("help") })
+        ListRow(Icons.Outlined.Info, "About Parichayam", null, { onNavigate("about") })
+        section("Legal")
+        ListRow(Icons.Outlined.Policy, "Privacy policy", null, { onNavigate("legal/privacy") })
+        ListRow(Icons.Outlined.Description, "Terms & conditions", null, { onNavigate("legal/terms") })
+        if (user != null) {
+            Spacer(Modifier.height(8.dp))
+            ListRow(Icons.AutoMirrored.Outlined.Logout, "Log out", null, { confirmLogout = true })
+            ListRow(Icons.Outlined.DeleteForever, "Delete account", "Remove your profile, addresses and notifications", { confirmDelete = true })
+        }
+        Text("Version ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(20.dp))
+    }
+    if (confirmLogout) AlertDialog(
+        onDismissRequest = { confirmLogout = false }, title = { Text("Log out?") },
+        text = { Text("Your cart stays on this phone.") },
+        confirmButton = { TextButton(onClick = { confirmLogout = false; onLogout() }) { Text("Log out") } },
+        dismissButton = { TextButton(onClick = { confirmLogout = false }) { Text("Cancel") } },
+    )
+    if (confirmDelete || deleting || deleteError != null) AlertDialog(
+        onDismissRequest = { if (!deleting) { confirmDelete = false; deleteError = null } },
+        title = { Text("Delete your account?") },
+        text = {
+            Text(deleteError ?: "Your profile, saved addresses and notifications will be deleted and you will be logged out. " +
+                "Past order records are kept only as required for accounts and tax, without being linked to a login. This cannot be undone.")
+        },
+        confirmButton = {
+            TextButton(enabled = !deleting, onClick = {
+                deleting = true
+                scope.launch {
+                    val err = onDeleteAccount()
+                    deleting = false; confirmDelete = false; deleteError = err
+                }
+            }) { if (deleting) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Text(if (deleteError != null) "Try again" else "Delete", color = MaterialTheme.colorScheme.error) }
+        },
+        dismissButton = { TextButton(enabled = !deleting, onClick = { confirmDelete = false; deleteError = null }) { Text("Cancel") } },
+    )
+}
+
+@Composable
+fun AddressesScreen(vm: ProfileViewModel, onBack: () -> Unit, onEdit: (String?) -> Unit) {
+    val list by vm.addresses.collectAsState()
+    var deleting by remember { mutableStateOf<Address?>(null) }
+    Scaffold(topBar = { BackTopBar("Saved addresses", onBack) }, floatingActionButton = {
+        ExtendedFloatingActionButton(onClick = { onEdit(null) }, icon = { Icon(Icons.Outlined.AddLocationAlt, null) }, text = { Text("Add address") })
+    }) { pad ->
+        if (list.isEmpty()) EmptyState(Icons.Outlined.Home, "No saved addresses", "Save your hostel, PG or home for faster checkout.", Modifier.padding(pad))
+        else LazyColumn(Modifier.padding(pad), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            items(list, key = { it.id }) { a ->
+                Card(onClick = { onEdit(a.id) }, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest)) {
+                    Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Outlined.LocationOn, null, tint = MaterialTheme.colorScheme.primary)
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(a.label, style = MaterialTheme.typography.titleSmall)
+                            Text(a.oneLine, style = MaterialTheme.typography.bodySmall)
+                            if (!a.hasLocation) Text("Location not set", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                        }
+                        IconButton(onClick = { deleting = a }) { Icon(Icons.Outlined.Delete, "Delete address") }
+                    }
+                }
+            }
+        }
+    }
+    deleting?.let { a ->
+        AlertDialog(onDismissRequest = { deleting = null }, title = { Text("Delete this address?") }, text = { Text(a.oneLine) },
+            confirmButton = { TextButton(onClick = { vm.deleteAddress(a.id); deleting = null }) { Text("Delete") } },
+            dismissButton = { TextButton(onClick = { deleting = null }) { Text("Cancel") } })
+    }
+}
+
+@SuppressLint("MissingPermission")
+@Composable
+fun AddressEditScreen(vm: ProfileViewModel, id: String?, defaultName: String, defaultPhone: String, delivery: DeliverySettings, onBack: () -> Unit) {
+    val existing = vm.addresses.collectAsState().value.firstOrNull { it.id == id }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var label by remember { mutableStateOf(existing?.label ?: "Hostel") }
+    var name by remember { mutableStateOf(existing?.name ?: defaultName) }
+    var phone by remember { mutableStateOf(existing?.phone ?: defaultPhone) }
+    var line by remember { mutableStateOf(existing?.line.orEmpty()) }
+    var hostel by remember { mutableStateOf(existing?.hostel.orEmpty()) }
+    var landmark by remember { mutableStateOf(existing?.landmark.orEmpty()) }
+    var lat by remember { mutableStateOf(existing?.lat) }
+    var lng by remember { mutableStateOf(existing?.lng) }
+    var locating by remember { mutableStateOf(false) }
+    var saving by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    suspend fun locate() {
+        locating = true
+        try {
+            val loc = LocationServices.getFusedLocationProviderClient(context).getCurrentLocation(Priority.PRIORITY_HIGH_ACCURACY, null).await()
+            if (loc != null) { lat = loc.latitude; lng = loc.longitude } else error = "Couldn't get your location. Turn on GPS and try again."
+        } catch (e: Exception) { error = "Couldn't get your location. Turn on GPS and try again." }
+        locating = false
+    }
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { granted ->
+        if (granted.values.any { it }) scope.launch { locate() } else error = "Location permission denied. You can still pin your location on the map."
+    }
+
+    Scaffold(topBar = { BackTopBar(if (existing == null) "Add address" else "Edit address", onBack) }) { pad ->
+        Column(Modifier.padding(pad).imePadding().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("Hostel", "PG", "College", "Home", "Other").forEach { l -> FilterChip(label == l, { label = l }, label = { Text(l) }) }
+            }
+            OutlinedTextField(name, { name = it.take(60) }, label = { Text("Receiver's name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(phone, { phone = it.filter(Char::isDigit).take(10) }, label = { Text("Receiver's mobile") }, prefix = { Text("+91 ") }, singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone), modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(line, { line = it.take(150) }, label = { Text("House / room no., street, area") }, modifier = Modifier.fillMaxWidth(), minLines = 2)
+            OutlinedTextField(hostel, { hostel = it.take(100) }, label = { Text("Hostel / PG / college name (optional)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(landmark, { landmark = it.take(100) }, label = { Text("Landmark (optional)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+
+            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest)) {
+                Column(Modifier.padding(16.dp)) {
+                    Text("Delivery location", style = MaterialTheme.typography.titleMedium)
+                    Text("Needed to check the distance from the restaurant.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Spacer(Modifier.height(10.dp))
+                    OutlinedButton(onClick = {
+                        val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
+                            ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+                        if (granted) scope.launch { locate() } else permission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+                    }, modifier = Modifier.fillMaxWidth().height(50.dp), enabled = !locating) {
+                        if (locating) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Icon(Icons.Filled.MyLocation, null)
+                        Spacer(Modifier.width(8.dp)); Text("Use my current location")
+                    }
+                    if (BuildConfig.MAPS_ENABLED) {
+                        Spacer(Modifier.height(12.dp))
+                        Text("Or move the map to place the pin on your building", style = MaterialTheme.typography.bodySmall)
+                        Spacer(Modifier.height(6.dp))
+                        val camera = rememberCameraPositionState {
+                            position = CameraPosition.fromLatLngZoom(LatLng(lat ?: delivery.restaurantLat, lng ?: delivery.restaurantLng), 16f)
+                        }
+                        LaunchedEffect(lat, lng) {
+                            val la = lat; val ln = lng
+                            if (la != null && ln != null && !camera.isMoving) {
+                                val t = camera.position.target
+                                if (Geo.distanceKm(t.latitude, t.longitude, la, ln) > 0.02) camera.position = CameraPosition.fromLatLngZoom(LatLng(la, ln), 17f)
+                            }
+                        }
+                        LaunchedEffect(camera.isMoving) {
+                            if (!camera.isMoving && camera.cameraMoveStartedReason.value >= 0) { lat = camera.position.target.latitude; lng = camera.position.target.longitude }
+                        }
+                        Box(Modifier.fillMaxWidth().height(240.dp).clip(RoundedCornerShape(16.dp))) {
+                            GoogleMap(cameraPositionState = camera, uiSettings = MapUiSettings(zoomControlsEnabled = false, mapToolbarEnabled = false), modifier = Modifier.matchParentSize())
+                            Icon(Icons.Filled.LocationOn, "Delivery pin", tint = NonVegRed, modifier = Modifier.align(Alignment.Center).offset(y = (-18).dp).size(40.dp))
+                        }
+                    }
+                    val la = lat; val ln = lng
+                    if (la != null && ln != null) {
+                        val km = Geo.distanceKm(delivery.restaurantLat, delivery.restaurantLng, la, ln)
+                        Spacer(Modifier.height(10.dp))
+                        Text("About ${"%.1f".format(km)} km from Parichayam (straight line)", style = MaterialTheme.typography.bodyMedium,
+                            color = if (km <= delivery.maxRadiusKm) VegGreen else MaterialTheme.colorScheme.error)
+                        if (km > delivery.maxRadiusKm) Text("This looks outside our ${trimKm(delivery.maxRadiusKm)} km delivery area. You can still choose takeaway.", style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
+            error?.let { ErrorBanner(it) }
+            PrimaryButton("Save address", loading = saving,
+                enabled = name.trim().length >= 2 && normalizeIndianMobile(phone) != null && line.trim().length >= 5 && lat != null,
+                onClick = {
+                    scope.launch {
+                        saving = true
+                        error = vm.saveAddress(Address(id ?: "", label, name.trim(), normalizeIndianMobile(phone)!!, line.trim(), hostel.trim(), landmark.trim(), lat, lng))
+                        saving = false
+                        if (error == null) onBack()
+                    }
+                })
+            if (lat == null) Text("Set the location to save.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+fun NotificationsScreen(vm: ProfileViewModel, onBack: () -> Unit, onOpenOrder: (String) -> Unit) {
+    val list by vm.notifications.collectAsState()
+    LaunchedEffect(list) { vm.markRead(list.filter { !it.read }.map { it.id }) }
+    Scaffold(topBar = { BackTopBar("Notifications", onBack) }) { pad ->
+        if (list.isEmpty()) EmptyState(Icons.Outlined.Notifications, "No notifications", "Order and booking updates will show here.", Modifier.padding(pad))
+        else LazyColumn(Modifier.padding(pad), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(list, key = { it.id }) { n ->
+                Card(onClick = { n.orderId?.let(onOpenOrder) }, colors = CardDefaults.cardColors(containerColor = if (n.read) MaterialTheme.colorScheme.surfaceContainerLowest else MaterialTheme.colorScheme.secondaryContainer.copy(alpha = .5f))) {
+                    Column(Modifier.padding(14.dp)) {
+                        Text(n.title, style = MaterialTheme.typography.titleSmall)
+                        Text(n.body, style = MaterialTheme.typography.bodyMedium)
+                        Text(formatDateTime(n.createdAt), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun CouponsScreen(vm: ProfileViewModel, onBack: () -> Unit, onUse: (String) -> Unit) {
+    val list by vm.coupons.collectAsState()
+    Scaffold(topBar = { BackTopBar("Coupons", onBack) }) { pad ->
+        if (list.isEmpty()) EmptyState(Icons.Outlined.LocalOffer, "No coupons right now", "Offers from Parichayam will appear here. Many dishes already come with free items.", Modifier.padding(pad))
+        else LazyColumn(Modifier.padding(pad), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            items(list, key = { it.code }) { c ->
+                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest)) {
+                    Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Pill(c.code, Gold, ForestDark)
+                            Spacer(Modifier.height(6.dp))
+                            Text(if (c.type == CouponType.PERCENT) "${c.value}% off" + (if (c.maxDiscount > 0) " up to ${rupees(c.maxDiscount)}" else "") else "${rupees(c.value)} off",
+                                style = MaterialTheme.typography.titleMedium)
+                            if (c.description.isNotBlank()) Text(c.description, style = MaterialTheme.typography.bodySmall)
+                            Text(buildString {
+                                if (c.minOrder > 0) append("On orders above ${rupees(c.minOrder)}. ")
+                                c.expiresAt?.let { append("Valid till ${formatDate(it)}.") }
+                            }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        TextButton(onClick = { onUse(c.code) }) { Text("Use") }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun HelpScreen(onBack: () -> Unit) {
+    val context = LocalContext.current
+    val faqs = listOf(
+        "Where do you deliver?" to RestaurantInfo.DELIVERY_NOTE + " The app checks your address distance before you pay.",
+        "What are your timings?" to RestaurantInfo.HOURS,
+        "How do I pay?" to "Pay online with UPI (Google Pay, PhonePe and others), cards or net banking, or choose cash where available.",
+        "Can I cancel my order?" to "Yes, until the restaurant confirms it. Open the order and tap Cancel. Online payments are refunded to the original method.",
+        "My payment was deducted but the order shows unpaid" to "Payments are confirmed with the bank automatically within a few minutes. If it still shows unpaid, call or WhatsApp us with your order number.",
+        "Can I book the party hall?" to RestaurantInfo.PARTY_HALL + ". Use Book a table or party in the app and we'll confirm.",
+    )
+    Scaffold(topBar = { BackTopBar("Help & support", onBack) }) { pad ->
+        Column(Modifier.padding(pad).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Button(onClick = { context.dial(RestaurantInfo.PHONE_1) }, modifier = Modifier.weight(1f).height(54.dp)) { Icon(Icons.Outlined.Call, null); Spacer(Modifier.width(6.dp)); Text("Call") }
+                OutlinedButton(onClick = { context.whatsapp() }, modifier = Modifier.weight(1f).height(54.dp)) { Icon(Icons.Outlined.Chat, null); Spacer(Modifier.width(6.dp)); Text("WhatsApp") }
+            }
+            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest)) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Contact", style = MaterialTheme.typography.titleMedium)
+                    Text("📍 " + RestaurantInfo.ADDRESS)
+                    Text("📞 ${RestaurantInfo.PHONE_1} · ${RestaurantInfo.PHONE_2}")
+                    Text("🕚 " + RestaurantInfo.HOURS)
+                    TextButton(onClick = { context.openMaps() }, contentPadding = PaddingValues(0.dp)) { Text("Open in Google Maps") }
+                }
+            }
+            Text("Frequently asked", style = MaterialTheme.typography.titleLarge)
+            faqs.forEach { (q, a) ->
+                var open by remember { mutableStateOf(false) }
+                Card(onClick = { open = !open }, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest)) {
+                    Column(Modifier.padding(16.dp)) {
+                        Text(q, style = MaterialTheme.typography.titleSmall)
+                        if (open) { Spacer(Modifier.height(6.dp)); Text(a, style = MaterialTheme.typography.bodyMedium) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun AboutScreen(onBack: () -> Unit, onBook: () -> Unit) {
+    val context = LocalContext.current
+    Scaffold(topBar = { BackTopBar("About Parichayam", onBack) }) { pad ->
+        Column(Modifier.padding(pad).verticalScroll(rememberScrollState())) {
+            AboutBrandHeader()
+            FoodImage("file:///android_asset/brand/spread.png", "Restaurant spread", Modifier.fillMaxWidth().aspectRatio(4f / 3f))
+            Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("The Taste of Parichayam", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.primary)
+                Text(RestaurantInfo.INTRO, style = MaterialTheme.typography.bodyLarge)
+                Text(RestaurantInfo.ABOUT_1, style = MaterialTheme.typography.bodyLarge)
+                Text(RestaurantInfo.ABOUT_2, style = MaterialTheme.typography.bodyLarge)
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    listOf("📜" to "Authentic recipes", "🌾" to "Premium ingredients", "❤️" to "Made with love").forEach { (e, t) ->
+                        Card(Modifier.weight(1f), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest)) {
+                            Column(Modifier.padding(12.dp).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text(e, style = MaterialTheme.typography.headlineSmall); Text(t, style = MaterialTheme.typography.labelMedium, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                            }
+                        }
+                    }
+                }
+                InfoBanner("✦ ${RestaurantInfo.PARTY_HALL}\n✦ ${RestaurantInfo.CATERING}\n✦ ${RestaurantInfo.DELIVERY_NOTE}")
+                Text("Proprietor: ${RestaurantInfo.PROPRIETOR}", style = MaterialTheme.typography.bodyMedium)
+                Text(RestaurantInfo.ADDRESS, style = MaterialTheme.typography.bodyMedium)
+                Text(RestaurantInfo.HOURS, style = MaterialTheme.typography.bodyMedium)
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Button(onClick = onBook, modifier = Modifier.weight(1f).height(50.dp)) { Text("Book a party") }
+                    OutlinedButton(onClick = { context.openMaps() }, modifier = Modifier.weight(1f).height(50.dp)) { Text("Directions") }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun LegalScreen(doc: String, onBack: () -> Unit) {
+    val (title, body) = if (doc == "terms") "Terms & conditions" to LegalText.TERMS else "Privacy policy" to LegalText.PRIVACY
+    Scaffold(topBar = { BackTopBar(title, onBack) }) { pad ->
+        Text(body, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(pad).verticalScroll(rememberScrollState()).padding(20.dp))
+    }
+}

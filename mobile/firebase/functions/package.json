@@ -1,0 +1,21 @@
+{
+  "name": "parichayam-functions",
+  "private": true,
+  "main": "lib/src/index.js",
+  "engines": { "node": "22" },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "tsc -p tsconfig.json && node --test lib/test/*.test.js",
+    "seed": "tsc -p tsconfig.json && node lib/scripts/seed.js",
+    "set-role": "tsc -p tsconfig.json && node lib/scripts/setRole.js",
+    "deploy": "firebase deploy --only functions,firestore,storage"
+  },
+  "dependencies": {
+    "firebase-admin": "^13.4.0",
+    "firebase-functions": "^6.4.0"
+  },
+  "devDependencies": {
+    "@types/node": "^20.14.0",
+    "typescript": "^5.8.3"
+  }
+}

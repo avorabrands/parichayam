@@ -1,0 +1,6 @@
+{
+  "name": "parichayam-firebase-tools",
+  "private": true,
+  "description": "Pins the Firebase CLI for this project. Use: npx firebase <command>",
+  "devDependencies": { "firebase-tools": "^14.11.0" }
+}
