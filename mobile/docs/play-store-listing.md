@@ -59,10 +59,33 @@ Call 9014498145 or 9347209229.
 |---|---|---|
 | App icon 512×512 PNG | `store-assets/play-icon-512.png` | Ready (rendered from the website leaf logo) |
 | Feature graphic 1024×500 | `store-assets/feature-graphic-1024x500.png` | Ready (website hero photo) |
-| Phone screenshots (2–8, min 320 px, 16:9 or 9:16) | — | **To do:** take them from a real device or emulator once Firebase is connected, so they show the real menu and prices. Suggested: Home, Menu with filters, Dish details, Cart, Checkout, Order tracking, Booking |
+| Phone screenshots (2–8, at most 2:1) | `store-assets/screenshots/01-home.png` … `06-booking.png` | Ready: 6 screenshots, 1125×2250, taken on a real phone with live menu and prices (Home, Menu, Filters, Dish, Cart, Booking) |
 
 Regenerate the graphics with headless Chrome from `store-assets/icon.html` and `store-assets/feature.html` if you change them.
 
 ## Release notes for version 1.0.0
 
-First release: order biryani, starters and milkshakes for delivery or takeaway, pay online or at delivery, track your order live, and book tables, the party hall or catering.
+First release: order biryani, starters and milkshakes for delivery or takeaway, pay at delivery or pickup, track your order live, and book tables, the party hall or catering.
+
+## App access (for Google's reviewers)
+
+Play Console → App content → App access → "All or some functionality is restricted" → add instructions:
+
+- Login: mobile number **9999999990** with the fixed one-time code from Firebase console → Authentication → Sign-in method → Phone → Phone numbers for testing. No real SMS is sent.
+- This number is a normal customer account ("Play Reviewer"). Don't use 9999999999 here: that number is a delivery partner.
+
+## Upload key (one time, keep it safe forever)
+
+Play needs every upload signed with your own upload key. Create it once on this Mac (it asks you to choose a password):
+
+```bash
+keytool -genkeypair -v -keystore mobile/android/parichayam-release.jks -alias parichayam -keyalg RSA -keysize 2048 -validity 10000
+```
+
+Then copy `mobile/android/keystore.properties.example` to `keystore.properties` and fill in the passwords. Both files are git-ignored. Back up the `.jks` file and passwords somewhere safe: losing them means asking Google to reset the upload key.
+
+Build the bundle to upload: `cd mobile/android && ./gradlew bundleRelease` → `app/build/outputs/bundle/release/app-release.aab`.
+
+## Before turning on online payment
+
+"Pay online" is switched off in Admin → Settings until Razorpay is set up (key id, key secret and webhook secret in the Firebase functions config). Turn it back on only after that.
