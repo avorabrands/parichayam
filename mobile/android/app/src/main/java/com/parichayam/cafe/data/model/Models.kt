@@ -152,6 +152,11 @@ data class Order(
     val cancelReason: String?,
     val createdAt: Long,
     val rated: Boolean,
+    val riderUid: String? = null,
+    val riderName: String? = null,
+    val riderPhone: String? = null,
+    val cashCollected: Int? = null,
+    val completedAt: Long = 0L,
 ) {
     val itemCount: Int get() = lines.sumOf { it.qty }
     val summary: String get() = lines.joinToString { "${it.name} × ${it.qty}" }

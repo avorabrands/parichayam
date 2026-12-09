@@ -23,6 +23,7 @@ import java.util.concurrent.TimeUnit
 data class SessionUser(val uid: String, val phone: String?, val role: String?) {
     val isStaff: Boolean get() = role == "admin" || role == "staff"
     val isAdmin: Boolean get() = role == "admin"
+    val isDelivery: Boolean get() = role == "delivery"
 }
 
 sealed interface PhoneEvent {

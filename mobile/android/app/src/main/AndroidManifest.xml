@@ -9,6 +9,9 @@
     <!-- Only requested when the customer taps "Use my current location" for delivery -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <!-- Staff only: shares the delivery person's location with the customer while an order is out for delivery -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
 
     <queries>
         <!-- Lets Razorpay detect installed UPI apps (Google Pay, PhonePe, Paytm...) -->
@@ -50,6 +53,11 @@
                 <action android:name="com.google.firebase.MESSAGING_EVENT" />
             </intent-filter>
         </service>
+
+        <service
+            android:name=".delivery.LocationShareService"
+            android:exported="false"
+            android:foregroundServiceType="location" />
 
         <meta-data
             android:name="com.google.android.geo.API_KEY"

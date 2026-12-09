@@ -8,6 +8,7 @@ service cloud.firestore {
     function role() { return (signedIn() && ('role' in request.auth.token)) ? request.auth.token.role : ''; }
     function isAdmin() { return role() == 'admin'; }
     function isStaff() { return role() == 'admin' || role() == 'staff'; }
+    function isRider() { return role() == 'delivery'; }
     function isOwner(uid) { return signedIn() && request.auth.uid == uid; }
     function onlyKeys(allowed) { return request.resource.data.keys().hasOnly(allowed); }
     function changedOnly(allowed) { return request.resource.data.diff(resource.data).affectedKeys().hasOnly(allowed); }
@@ -66,7 +67,37 @@ service cloud.firestore {
 
     // ---- Orders: read-only for clients. All writes go through Cloud Functions.
     match /orders/{orderId} {
-      allow read: if isStaff() || (signedIn() && resource.data.userId == request.auth.uid);
+      // Delivery partners see orders assigned to them, and confirmed delivery orders nobody has taken yet.
+      allow read: if isStaff() || (signedIn() && resource.data.userId == request.auth.uid)
+        || (isRider() && resource.data.riderUid == request.auth.uid)
+        || (isRider() && resource.data.type == 'DELIVERY' && resource.data.riderUid == null
+            && resource.data.status in ['CONFIRMED', 'PREPARING']);
+      allow write: if false;
+    }
+    // ---- Live delivery location: written by staff only while the order is out for delivery,
+    //      readable by staff and by that order's customer. Cloud Functions delete it after delivery.
+    // ---- Live delivery tracking. Location is written by the assigned delivery partner (or staff) only while
+    //      the order is out for delivery; readable by staff, the partner and that order's customer.
+    //      deliveryRoutes is written by Cloud Functions only. Both are deleted after delivery.
+    function trackingOrder(orderId) { return get(/databases/$(db)/documents/orders/$(orderId)).data; }
+    function canSeeTracking(orderId) {
+      return isStaff() || (signedIn() && (trackingOrder(orderId).userId == request.auth.uid
+        || (isRider() && trackingOrder(orderId).riderUid == request.auth.uid)));
+    }
+    match /riderLocations/{orderId} {
+      allow read: if canSeeTracking(orderId);
+      allow create, update: if (isStaff() || (isRider() && trackingOrder(orderId).riderUid == request.auth.uid))
+        && onlyKeys(['lat', 'lng', 'heading', 'accuracy', 'riderUid', 'updatedAt'])
+        && request.resource.data.riderUid == request.auth.uid
+        && request.resource.data.lat is number && request.resource.data.lat >= -90 && request.resource.data.lat <= 90
+        && request.resource.data.lng is number && request.resource.data.lng >= -180 && request.resource.data.lng <= 180
+        && request.resource.data.heading is number && request.resource.data.accuracy is number
+        && request.resource.data.updatedAt == request.time
+        && trackingOrder(orderId).status == 'OUT_FOR_DELIVERY';
+      allow delete: if isStaff();
+    }
+    match /deliveryRoutes/{orderId} {
+      allow read: if canSeeTracking(orderId);
       allow write: if false;
     }
     match /counters/{id} { allow read, write: if false; }

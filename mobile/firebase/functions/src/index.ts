@@ -17,7 +17,7 @@ import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { defineSecret, defineString } from 'firebase-functions/params';
 import * as v1 from 'firebase-functions/v1';
 import {
-  quote as priceQuote, normaliseCart, toSettings, isOpen, canMove, PricingError, MenuRow, CouponRow, Settings, Quote,
+  quote as priceQuote, normaliseCart, DEFAULT_SETTINGS, toSettings, isOpen, canMove, PricingError, MenuRow, CouponRow, Settings, Quote,
 } from './pricing';
 import { Razorpay, verifyCheckoutSignature, verifyWebhookSignature } from './razorpay';
 
@@ -30,6 +30,8 @@ setGlobalOptions({ region: REGION, maxInstances: 10 });
 const RAZORPAY_KEY_ID = defineString('RAZORPAY_KEY_ID', { default: 'not-configured', description: 'Razorpay key id (rzp_test_… or rzp_live_…). Public value.' });
 const RAZORPAY_KEY_SECRET = defineSecret('RAZORPAY_KEY_SECRET');
 const RAZORPAY_WEBHOOK_SECRET = defineSecret('RAZORPAY_WEBHOOK_SECRET');
+/** Optional server-only Google key restricted to the Routes API (road route + ETA for live tracking). Empty = straight-line estimate. */
+const ROUTES_API_KEY = defineString('ROUTES_API_KEY', { default: '', description: 'Google API key restricted to routes.googleapis.com. Leave empty to disable road routes.' });
 const PAYMENT_SECRETS = [RAZORPAY_KEY_SECRET];
 
 const UNPAID_EXPIRY_MINUTES = 30;
@@ -194,6 +196,7 @@ export const placeOrder = onCall({ secrets: PAYMENT_SECRETS }, async (req) => wr
     customerName, phone, address, distanceKm: q.distanceKm, pickupTime, instructions, etaMinutes: q.etaMinutes,
     timeline: [{ status, at: now, note: method === 'ONLINE' ? 'Waiting for payment' : '' }],
     cancelReason: null, rated: false, razorpayOrderId: null, paymentId: null,
+    riderUid: null, riderName: null, riderPhone: null,
     createdAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp(),
   };
 
@@ -414,7 +417,7 @@ export const updateReservation = onCall(async (req) => wrap(async () => {
   const title = status === 'CONFIRMED' ? 'Booking confirmed' : status === 'REJECTED' ? 'Booking not available' : 'Booking cancelled';
   const body = status === 'CONFIRMED' ? `Your ${String(d.type).toLowerCase().replace('_', ' ')} booking for ${when} (${d.guests} guests) is confirmed.`
     : `We couldn't confirm your booking for ${when}.` + (req.data?.note ? ` ${str(req.data.note, 200)}` : ' Please call us to find another slot.');
-  await notifyUser(d.userId, { title, body, channel: 'bookings', target: 'my_bookings' });
+  await notifyUser(d.userId, { title, body, subtext: 'Parichayam bookings', action: 'View booking', channel: 'bookings', target: 'my_bookings' });
   return { ok: true };
 }));
 
@@ -506,17 +509,182 @@ export const expireUnpaidOrders = onSchedule({ schedule: 'every 10 minutes', sec
   }
 });
 
+
+// =====================================================================================
+// Delivery partners
+// =====================================================================================
+function requireRider(req: CallableRequest): string {
+  if (!req.auth) throw new HttpsError('unauthenticated', 'Please log in.');
+  if (role(req) !== 'delivery') throw new HttpsError('permission-denied', 'Delivery partners only.');
+  return req.auth.uid;
+}
+
+/** Admin adds or removes a delivery partner by mobile number. They log in with the same OTP flow as customers. */
+export const manageDeliveryPartner = onCall(async (req) => wrap(async () => {
+  requireAdmin(req);
+  const action = str(req.data?.action, 10);
+  const auth = getAuth();
+  if (action === 'add') {
+    const name = str(req.data?.name, 60);
+    const phone10 = str(req.data?.phone, 15).replace(/\D/g, '').replace(/^91(?=\d{10}$)/, '');
+    if (name.length < 2) throw new HttpsError('invalid-argument', 'Enter the delivery partner\'s name.');
+    if (!/^[6-9]\d{9}$/.test(phone10)) throw new HttpsError('invalid-argument', 'Enter a valid 10-digit mobile number.');
+    const phone = '+91' + phone10;
+    const user = await auth.getUserByPhoneNumber(phone).catch(() => auth.createUser({ phoneNumber: phone, displayName: name }));
+    const current = (user.customClaims?.role as string | undefined) ?? '';
+    if (current === 'admin' || current === 'staff') throw new HttpsError('failed-precondition', 'This number belongs to restaurant staff.');
+    await auth.setCustomUserClaims(user.uid, { ...(user.customClaims ?? {}), role: 'delivery' });
+    await db.collection('users').doc(user.uid).set({
+      role: 'delivery', name, phone, phone10, partnerSince: FieldValue.serverTimestamp(),
+    }, { merge: true });
+    return { uid: user.uid };
+  }
+  if (action === 'remove') {
+    const uid = str(req.data?.uid, 128);
+    const user = await auth.getUser(uid).catch(() => null);
+    if (!user || user.customClaims?.role !== 'delivery') throw new HttpsError('not-found', 'Delivery partner not found.');
+    const active = await ORDERS.where('riderUid', '==', uid).where('status', 'in', ['PLACED', 'CONFIRMED', 'PREPARING', 'OUT_FOR_DELIVERY']).get();
+    if (active.docs.some((d) => d.get('status') === 'OUT_FOR_DELIVERY')) {
+      throw new HttpsError('failed-precondition', 'They are delivering an order right now. Remove them after it is delivered.');
+    }
+    await Promise.all(active.docs.map((d) => d.ref.update({ riderUid: null, riderName: null, riderPhone: null, updatedAt: FieldValue.serverTimestamp() })));
+    const { role: _r, ...rest } = user.customClaims ?? {};
+    void _r;
+    await auth.setCustomUserClaims(uid, rest);
+    await auth.revokeRefreshTokens(uid);
+    await db.collection('users').doc(uid).set({ role: FieldValue.delete(), partnerSince: FieldValue.delete() }, { merge: true });
+    return { ok: true, unassigned: active.size };
+  }
+  throw new HttpsError('invalid-argument', 'Unknown action.');
+}));
+
+async function riderInfo(uid: string) {
+  const u = (await db.collection('users').doc(uid).get()).data();
+  if (!u || u.role !== 'delivery') throw new HttpsError('failed-precondition', 'That person is not an active delivery partner.');
+  return { riderUid: uid, riderName: String(u.name || 'Delivery partner'), riderPhone: String(u.phone10 || String(u.phone || '').replace(/^\+91/, '')) };
+}
+
+/** Staff assign (or unassign) a delivery partner to a delivery order before it leaves the restaurant. */
+export const assignRider = onCall(async (req) => wrap(async () => {
+  requireStaff(req);
+  const ref = ORDERS.doc(str(req.data?.orderId, 40));
+  const riderUid = str(req.data?.riderUid, 128);
+  const info = riderUid ? await riderInfo(riderUid) : { riderUid: null, riderName: null, riderPhone: null };
+  await db.runTransaction(async (tx) => {
+    const d = (await tx.get(ref)).data();
+    if (!d) throw new HttpsError('not-found', 'Order not found.');
+    if (d.type !== 'DELIVERY') throw new HttpsError('failed-precondition', 'Only delivery orders need a delivery partner.');
+    if (!['PLACED', 'CONFIRMED', 'PREPARING'].includes(d.status)) throw new HttpsError('failed-precondition', 'The delivery partner can only be changed before the order leaves the restaurant.');
+    tx.update(ref, { ...info, updatedAt: FieldValue.serverTimestamp() });
+  });
+  return { ok: true };
+}));
+
+/** Delivery partner actions: ACCEPT an available order, RELEASE it, PICKED_UP (out for delivery) and DELIVERED. */
+export const riderAction = onCall(async (req) => wrap(async () => {
+  const uid = requireRider(req);
+  const ref = ORDERS.doc(str(req.data?.orderId, 40));
+  const action = str(req.data?.action, 20);
+  const me = action === 'ACCEPT' ? await riderInfo(uid) : null;
+  await db.runTransaction(async (tx) => {
+    const d = (await tx.get(ref)).data();
+    if (!d || d.type !== 'DELIVERY') throw new HttpsError('not-found', 'Order not found.');
+    const now = Timestamp.now();
+    const base = { updatedBy: uid, updatedAt: FieldValue.serverTimestamp() };
+    if (action === 'ACCEPT') {
+      if (d.riderUid) throw new HttpsError('failed-precondition', d.riderUid === uid ? 'This order is already yours.' : 'Another delivery partner has already taken this order.');
+      if (!['CONFIRMED', 'PREPARING'].includes(d.status)) throw new HttpsError('failed-precondition', 'This order is no longer available.');
+      tx.update(ref, { ...me!, ...base });
+      return;
+    }
+    if (d.riderUid !== uid) throw new HttpsError('permission-denied', 'This order is assigned to someone else.');
+    if (action === 'RELEASE') {
+      if (d.status === 'OUT_FOR_DELIVERY') throw new HttpsError('failed-precondition', 'You have already picked up this order.');
+      tx.update(ref, { riderUid: null, riderName: null, riderPhone: null, ...base });
+    } else if (action === 'PICKED_UP') {
+      if (!['CONFIRMED', 'PREPARING'].includes(d.status)) throw new HttpsError('failed-precondition', 'This order cannot be picked up now.');
+      const steps = d.status === 'CONFIRMED'
+        ? [{ status: 'PREPARING', at: now, note: '' }, { status: 'OUT_FOR_DELIVERY', at: now, note: `Picked up by ${d.riderName}` }]
+        : [{ status: 'OUT_FOR_DELIVERY', at: now, note: `Picked up by ${d.riderName}` }];
+      tx.update(ref, { status: 'OUT_FOR_DELIVERY', pickedUpAt: FieldValue.serverTimestamp(), timeline: FieldValue.arrayUnion(...steps), ...base });
+    } else if (action === 'DELIVERED') {
+      if (d.status !== 'OUT_FOR_DELIVERY') throw new HttpsError('failed-precondition', 'Pick up the order before marking it delivered.');
+      tx.update(ref, {
+        status: 'COMPLETED', completedAt: FieldValue.serverTimestamp(),
+        timeline: FieldValue.arrayUnion({ status: 'COMPLETED', at: now, note: `Delivered by ${d.riderName}` }),
+        ...(d.paymentMethod === 'COD' ? { cashCollected: d.total } : {}), ...base,
+      });
+    } else throw new HttpsError('invalid-argument', 'Unknown action.');
+  });
+  return { ok: true };
+}));
+
+// ---- Road route + ETA for live tracking (Google Routes API, called from the server only)
+async function computeRoute(orderId: string, origin: { lat: number; lng: number }) {
+  const key = ROUTES_API_KEY.value();
+  if (!key) return;
+  const a = (await ORDERS.doc(orderId).get()).get('address') as { lat?: number; lng?: number } | undefined;
+  if (typeof a?.lat !== 'number' || typeof a?.lng !== 'number') return;
+  const res = await fetch('https://routes.googleapis.com/directions/v2:computeRoutes', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Goog-Api-Key': key, 'X-Goog-FieldMask': 'routes.duration,routes.distanceMeters,routes.polyline.encodedPolyline' },
+    body: JSON.stringify({
+      origin: { location: { latLng: { latitude: origin.lat, longitude: origin.lng } } },
+      destination: { location: { latLng: { latitude: a.lat, longitude: a.lng } } },
+      travelMode: 'TWO_WHEELER', routingPreference: 'TRAFFIC_UNAWARE', languageCode: 'en-IN', units: 'METRIC',
+    }),
+  });
+  if (!res.ok) { logger.warn('route failed', { status: res.status, body: (await res.text()).slice(0, 300) }); return; }
+  const r = ((await res.json()) as { routes?: Array<{ duration?: string; distanceMeters?: number; polyline?: { encodedPolyline?: string } }> }).routes?.[0];
+  if (!r?.polyline?.encodedPolyline) return;
+  await db.collection('deliveryRoutes').doc(orderId).set({
+    polyline: r.polyline.encodedPolyline, distanceMeters: r.distanceMeters ?? 0,
+    durationSec: parseInt(String(r.duration ?? '0'), 10) || 0,
+    originLat: origin.lat, originLng: origin.lng, computedAt: FieldValue.serverTimestamp(),
+  });
+}
+
+/** Refreshes the road route from the delivery partner's position at most every 90 seconds. */
+export const onRiderMoved = onDocumentWritten('riderLocations/{orderId}', async (event) => {
+  const loc = event.data?.after.data();
+  if (!loc) return;
+  const id = event.params.orderId;
+  const prev = (await db.collection('deliveryRoutes').doc(id).get()).data();
+  const age = prev?.computedAt ? Date.now() - (prev.computedAt as Timestamp).toMillis() : Infinity;
+  const moved = prev ? Math.hypot((loc.lat - prev.originLat) * 111, (loc.lng - prev.originLng) * 108) : Infinity;
+  if (age < 90_000 && moved < 0.4) return;
+  if (age < 30_000) return;
+  await computeRoute(id, { lat: loc.lat, lng: loc.lng }).catch((e) => logger.warn('route error', e));
+});
+
+async function notifyRiders(p: Push) {
+  const riders = await db.collection('users').where('role', '==', 'delivery').get();
+  await Promise.all(riders.docs.map((s) => sendToTokens(s.ref, (s.get('fcmTokens') as string[] | undefined) ?? [], p).catch((e) => logger.warn('rider push failed', e))));
+}
+
 // =====================================================================================
 // Notifications
 // =====================================================================================
-interface Push { title: string; body: string; channel: 'orders' | 'bookings' | 'staff_new_orders'; orderId?: string; target?: string }
+interface Push {
+  title: string; body: string; channel: 'orders' | 'bookings' | 'staff_new_orders' | 'delivery_jobs';
+  orderId?: string; target?: string;
+  /** Short context line shown next to the app name, e.g. "Order #1003". */
+  subtext?: string;
+  /** Extra lines for the expanded view, e.g. the items in an order. */
+  lines?: string[];
+  /** Label for the notification's button, e.g. "View order". */
+  action?: string;
+}
 
 async function sendToTokens(userRef: DocumentReference, tokens: string[], p: Push) {
   if (!tokens.length) return;
   const data: Record<string, string> = { title: p.title, body: p.body, channel: p.channel };
   if (p.orderId) data.orderId = p.orderId;
   if (p.target) data.target = p.target;
-  const res = await getMessaging().sendEachForMulticast({ tokens, data, android: { priority: 'high' } });
+  if (p.subtext) data.subtext = p.subtext;
+  if (p.lines?.length) data.lines = JSON.stringify(p.lines.slice(0, 6));
+  if (p.action) data.action = p.action;
+  const res = await getMessaging().sendEachForMulticast({ tokens, data, android: { priority: 'high', ttl: 6 * 3600 * 1000 } });
   const dead = res.responses.map((r, i) => (!r.success && ['messaging/registration-token-not-registered', 'messaging/invalid-registration-token'].includes(r.error?.code ?? '') ? tokens[i] : null)).filter(Boolean);
   if (dead.length) await userRef.update({ fcmTokens: FieldValue.arrayRemove(...dead) });
 }
@@ -534,14 +702,36 @@ async function notifyStaff(p: Push) {
   await Promise.all(staff.docs.map((s) => sendToTokens(s.ref, (s.get('fcmTokens') as string[] | undefined) ?? [], p).catch((e) => logger.warn('staff push failed', e))));
 }
 
-const STATUS_TEXT: Record<string, (n: string, type: string) => [string, string]> = {
-  PLACED: (n) => [`Order #${n} placed`, 'The restaurant will confirm it shortly.'],
-  CONFIRMED: (n) => [`Order #${n} confirmed`, 'The kitchen has accepted your order.'],
-  PREPARING: (n) => [`Order #${n} is being prepared`, 'Your food is on the stove.'],
-  READY: (n) => [`Order #${n} is ready`, 'Your order is ready for pickup at Parichayam, Angallu.'],
-  OUT_FOR_DELIVERY: (n) => [`Order #${n} is on the way`, 'Your order is out for delivery.'],
-  COMPLETED: (n, t) => [`Order #${n} ${t === 'DELIVERY' ? 'delivered' : 'completed'}`, 'Enjoy your meal! Tap to rate your order.'],
-  CANCELLED: (n) => [`Order #${n} cancelled`, ''],
+const inr = (v: number) => '₹' + Number(v || 0).toLocaleString('en-IN');
+
+/** "13:30" -> "1:30 PM" */
+function time12(hhmm: string | null | undefined): string | null {
+  const m = /^(\d{2}):(\d{2})$/.exec(hhmm ?? '');
+  if (!m) return null;
+  const h = Number(m[1]);
+  return `${((h + 11) % 12) + 1}:${m[2]} ${h < 12 ? 'AM' : 'PM'}`;
+}
+
+function itemLines(o: Record<string, unknown>): string[] {
+  const items = (o.items as Array<{ name: string; qty: number }> | undefined) ?? [];
+  const lines = items.slice(0, 5).map((i) => `${i.qty} × ${i.name}`);
+  if (items.length > 5) lines.push(`+ ${items.length - 5} more item${items.length - 5 === 1 ? '' : 's'}`);
+  return lines;
+}
+
+function itemCount(o: Record<string, unknown>): number {
+  return ((o.items as Array<{ qty: number }> | undefined) ?? []).reduce((n, i) => n + (Number(i.qty) || 0), 0);
+}
+
+/** Customer-facing status messages: calm, specific, no slang. */
+const STATUS_TEXT: Record<string, (o: Record<string, unknown>) => [string, string]> = {
+  PLACED: () => ['Order placed', 'Parichayam has received your order and will confirm it shortly.'],
+  CONFIRMED: (o) => ['Order confirmed', `The kitchen has accepted your order. Estimated ${o.type === 'DELIVERY' ? 'delivery' : 'ready'} time: about ${o.etaMinutes ?? 25} minutes.`],
+  PREPARING: () => ['Preparing your order', 'Your food is being freshly prepared.'],
+  READY: () => ['Ready for pickup', 'Your order is packed and waiting at Parichayam, Angallu (near MITS College).'],
+  OUT_FOR_DELIVERY: (o) => ['Out for delivery', o.riderName ? `${o.riderName} has picked up your order and is on the way. Track it live on the map.` : 'Your order has left the restaurant and is on its way.'],
+  COMPLETED: (o) => [o.type === 'DELIVERY' ? 'Order delivered' : 'Order picked up', 'Thank you for ordering from Parichayam. Tap to rate your order.'],
+  CANCELLED: () => ['Order cancelled', ''],
 };
 
 export const onOrderWritten = onDocumentWritten('orders/{orderId}', async (event) => {
@@ -550,30 +740,80 @@ export const onOrderWritten = onDocumentWritten('orders/{orderId}', async (event
   if (!after) return;
   const id = event.params.orderId;
   const n = String(after.number ?? id.slice(0, 6));
+  const ref = `Order #${n}`;
   const newlyPlaced = after.status === 'PLACED' && (!before || before.status === 'AWAITING_PAYMENT');
   if (newlyPlaced) {
-    const where = after.type === 'DELIVERY' ? 'Delivery' : `Takeaway${after.pickupTime ? ' at ' + after.pickupTime : ''}`;
-    await notifyStaff({ title: `New order #${n} · ₹${after.total}`, body: `${where} · ${after.customerName} · ${after.paymentStatus === 'PAID' ? 'Paid online' : 'Pay on delivery/pickup'}`, channel: 'staff_new_orders', orderId: id, target: 'admin' });
+    const count = itemCount(after);
+    const mode = after.type === 'DELIVERY'
+      ? 'Delivery'
+      : `Takeaway · ${time12(after.pickupTime) ? 'pickup ' + time12(after.pickupTime) : 'as soon as ready'}`;
+    const pay = after.paymentStatus === 'PAID' ? 'Paid online' : (after.type === 'DELIVERY' ? 'Cash on delivery' : 'Pay at pickup');
+    await notifyStaff({
+      title: `New order #${n} · ${inr(after.total)}`,
+      body: `${after.customerName || 'Customer'} · ${count} item${count === 1 ? '' : 's'} · ${mode}`,
+      subtext: pay,
+      lines: [...itemLines(after), ...(after.instructions ? [`Note: ${String(after.instructions).slice(0, 80)}`] : [])],
+      action: 'View order',
+      channel: 'staff_new_orders', orderId: id, target: 'admin',
+    });
+  }
+  // Delivery partners: a new delivery is ready to be taken, or one was assigned to a partner by staff.
+  if (after.type === 'DELIVERY' && after.status === 'CONFIRMED' && before?.status !== 'CONFIRMED' && !after.riderUid) {
+    await notifyRiders({
+      title: `New delivery available · #${n}`, body: `${after.address?.line ?? 'Delivery'} · ${inr(after.total)}`,
+      subtext: after.paymentMethod === 'COD' ? `Collect ${inr(after.total)} cash` : 'Paid online',
+      action: 'View order', channel: 'delivery_jobs', orderId: id, target: 'delivery',
+    });
+  }
+  if (after.riderUid && after.riderUid !== before?.riderUid && after.updatedBy !== after.riderUid) {
+    const u = await db.collection('users').doc(after.riderUid).get();
+    await sendToTokens(u.ref, (u.get('fcmTokens') as string[] | undefined) ?? [], {
+      title: `Delivery assigned · #${n}`, body: `${after.customerName} · ${after.address?.line ?? ''}`.trim(),
+      subtext: after.paymentMethod === 'COD' ? `Collect ${inr(after.total)} cash` : 'Paid online',
+      action: 'View order', channel: 'delivery_jobs', orderId: id, target: 'delivery',
+    }).catch((e) => logger.warn('rider push failed', e));
+  }
+  if (after.status === 'OUT_FOR_DELIVERY' && before?.status !== 'OUT_FOR_DELIVERY') {
+    await computeRoute(id, { lat: DEFAULT_SETTINGS.restaurantLat, lng: DEFAULT_SETTINGS.restaurantLng }).catch((e) => logger.warn('route error', e));
   }
   if (before && before.status === after.status) {
     if (before.paymentStatus !== 'REFUNDED' && after.paymentStatus === 'REFUNDED') {
-      await notifyUser(after.userId, { title: `Refund processed for #${n}`, body: `₹${after.total} is on its way back to your account.`, channel: 'orders', orderId: id });
+      await notifyUser(after.userId, {
+        title: 'Refund processed', body: `${inr(after.total)} has been refunded to your original payment method. It may take 5–7 working days to appear.`,
+        subtext: ref, channel: 'orders', orderId: id, action: 'View order',
+      });
     }
     return;
   }
   if (after.status === 'AWAITING_PAYMENT') return;
-  const [title, body0] = (STATUS_TEXT[after.status] ?? ((x: string) => [`Order #${x} updated`, '']))(n, after.type);
-  const body = after.status === 'CANCELLED'
-    ? `${after.cancelReason ?? ''}${['REFUND_PENDING', 'PAID'].includes(after.paymentStatus) ? ' Your refund has been started.' : ''}`.trim() || 'Your order was cancelled.'
-    : body0;
+  // Delivery finished or cancelled: stop exposing the delivery person's location.
+  if (before?.status === 'OUT_FOR_DELIVERY') {
+    await Promise.all(['riderLocations', 'deliveryRoutes'].map((c) => db.collection(c).doc(id).delete().catch((e) => logger.warn('tracking cleanup failed', e))));
+  }
   if (after.status === 'CANCELLED' && after.cancelledBy === 'customer') return; // they just did it themselves
-  await notifyUser(after.userId, { title, body, channel: 'orders', orderId: id });
+  const [title, body0] = (STATUS_TEXT[after.status] ?? (() => ['Order updated', '']))(after);
+  const body = after.status === 'CANCELLED'
+    ? [after.cancelReason ? `Reason: ${after.cancelReason}.` : 'The restaurant could not accept this order.',
+       ['REFUND_PENDING', 'PAID'].includes(after.paymentStatus) ? 'Your refund has been started.' : ''].join(' ').trim()
+    : body0;
+  await notifyUser(after.userId, {
+    title, body, subtext: ref, channel: 'orders', orderId: id,
+    action: after.status === 'COMPLETED' ? 'Rate order' : 'Track order',
+  });
 });
 
 export const onReservationCreated = onDocumentCreated('reservations/{id}', async (event) => {
   const d = event.data?.data();
   if (!d) return;
-  await notifyStaff({ title: `New booking request · ${d.guests} guests`, body: `${String(d.type).replace('_', ' ')} on ${d.date} at ${d.time} · ${d.name}`, channel: 'bookings', target: 'admin/bookings' });
+  const kind = String(d.type ?? 'TABLE').replace('_', ' ').toLowerCase();
+  await notifyStaff({
+    title: `New booking request · ${d.guests} guest${Number(d.guests) === 1 ? '' : 's'}`,
+    body: `${d.name} · ${kind.charAt(0).toUpperCase() + kind.slice(1)} on ${d.date} at ${time12(d.time) ?? d.time}`,
+    subtext: 'Awaiting your reply',
+    lines: d.notes ? [`Note: ${String(d.notes).slice(0, 80)}`] : undefined,
+    action: 'Review booking',
+    channel: 'bookings', target: 'admin/bookings',
+  });
 });
 
 /** Marks the order as rated once its customer leaves a review (rules already checked ownership). */
@@ -582,7 +822,11 @@ export const onReviewCreated = onDocumentCreated('reviews/{orderId}', async (eve
   if (!r) return;
   const ref = ORDERS.doc(event.params.orderId);
   const o = (await ref.get()).data();
-  if (o && o.userId === r.userId) await ref.update({ rated: true, rating: r.rating });
+  if (o && o.userId === r.userId) {
+    await ref.update({ rated: true, rating: r.rating });
+    // Context for the admin Ratings screen (clients cannot write these fields).
+    await event.data!.ref.update({ customerName: o.customerName ?? '', orderNumber: o.number ?? null, orderType: o.type ?? null });
+  }
 });
 
 /** Creates the profile document with the verified phone number on first login. */

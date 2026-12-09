@@ -91,6 +91,11 @@ fun DocumentSnapshot.toOrder(): Order? {
         cancelReason = d["cancelReason"] as? String,
         createdAt = d["createdAt"].asMillis(),
         rated = d["rated"] == true,
+        riderUid = d["riderUid"] as? String,
+        riderName = d["riderName"] as? String,
+        riderPhone = d["riderPhone"] as? String,
+        cashCollected = (d["cashCollected"] as? Number)?.toInt(),
+        completedAt = d["completedAt"].asMillis(),
     )
 }
 

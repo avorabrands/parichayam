@@ -24,4 +24,5 @@ class AppContainer(context: Context) {
     val users = UserRepository()
     val bookings = BookingRepository()
     val admin = AdminRepository()
+    val delivery = DeliveryRepository()
 }

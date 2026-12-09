@@ -99,14 +99,15 @@ fun TrackingScreen(
         if (o == null) { LoadingBox(Modifier.padding(pad)); return@Scaffold }
         Column(Modifier.padding(pad).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             // Header card
-            Card(colors = CardDefaults.cardColors(containerColor = Forest, contentColor = Color.White)) {
+            Card(colors = CardDefaults.cardColors(containerColor = Forest, contentColor = Color.White), modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(20.dp)) {
                     Text(if (o.status == OrderStatus.AWAITING_PAYMENT) "Waiting for payment" else o.status.label(o.type), style = MaterialTheme.typography.headlineSmall, color = Color.White)
                     Spacer(Modifier.height(4.dp))
                     val eta = o.timeline.firstOrNull { it.status == OrderStatus.PLACED }?.at?.let { it + o.etaMinutes * 60_000L }
                     Text(when {
                         o.status == OrderStatus.CANCELLED -> o.cancelReason ?: "This order was cancelled."
-                        o.status == OrderStatus.COMPLETED -> "Enjoy your meal! Thank you for ordering."
+                        o.status == OrderStatus.COMPLETED -> "Thank you for ordering from Parichayam."
+                        o.status == OrderStatus.OUT_FOR_DELIVERY && o.type == OrderType.DELIVERY -> "Follow your delivery partner live on the map"
                         o.status.isActive && eta != null && o.etaMinutes > 0 -> "Estimated ${if (o.type == OrderType.DELIVERY) "delivery" else "ready"} by ${formatTime(eta)}"
                         else -> "Order #${o.number}"
                     }, style = MaterialTheme.typography.bodyMedium, color = GoldLight)
@@ -134,8 +135,15 @@ fun TrackingScreen(
                 }
             }
 
+            // Map: restaurant, delivery address and the live delivery partner
+            if (o.status.isActive && o.status != OrderStatus.AWAITING_PAYMENT) {
+                val rider by remember(o.id) { com.parichayam.cafe.delivery.LiveLocation.observe(o.id) }.collectAsState(initial = null)
+                val route by remember(o.id) { com.parichayam.cafe.delivery.LiveLocation.route(o.id) }.collectAsState(initial = null)
+                TrackingMapCard(o, rider, route)
+            }
+
             // Timeline
-            if (o.status != OrderStatus.AWAITING_PAYMENT) Card(colors = CardDefaults.cardColors(containerColor = Color.White)) {
+            if (o.status != OrderStatus.AWAITING_PAYMENT) Card(colors = CardDefaults.cardColors(containerColor = Color.White), modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp)) {
                     Text("Status", style = MaterialTheme.typography.titleMedium)
                     Spacer(Modifier.height(10.dp))
@@ -161,7 +169,7 @@ fun TrackingScreen(
             }
 
             // Details
-            Card(colors = CardDefaults.cardColors(containerColor = Color.White)) {
+            Card(colors = CardDefaults.cardColors(containerColor = Color.White), modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp)) {
                     Text("Items", style = MaterialTheme.typography.titleMedium)
                     Spacer(Modifier.height(6.dp))
@@ -182,11 +190,12 @@ fun TrackingScreen(
                     if (o.type == OrderType.DELIVERY) BillRow("Delivery", if (o.deliveryFee == 0) "Free" else rupees(o.deliveryFee))
                     BillRow("Total", rupees(o.total), bold = true)
                     Spacer(Modifier.height(6.dp))
-                    Text("${if (o.paymentMethod == PaymentMethod.ONLINE) "Online payment" else if (o.type == OrderType.DELIVERY) "Cash on delivery" else "Pay at pickup"} · ${o.paymentStatus.label}",
+                    val method = if (o.paymentMethod == PaymentMethod.ONLINE) "Online payment" else if (o.type == OrderType.DELIVERY) "Cash on delivery" else "Pay at pickup"
+                    Text(if (o.paymentStatus == PaymentStatus.COD) method else "$method · ${o.paymentStatus.label}",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
-            Card(colors = CardDefaults.cardColors(containerColor = Color.White)) {
+            Card(colors = CardDefaults.cardColors(containerColor = Color.White), modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp)) {
                     if (o.type == OrderType.DELIVERY && o.address != null) {
                         Text("Delivery address", style = MaterialTheme.typography.titleMedium)

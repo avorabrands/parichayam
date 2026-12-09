@@ -4,6 +4,7 @@ package com.parichayam.cafe.ui.admin
 
 import android.media.RingtoneManager
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -11,6 +12,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import kotlin.math.roundToInt
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -106,9 +111,11 @@ fun AdminDashboardScreen(vm: AdminViewModel, onBack: () -> Unit, onNavigate: (St
             val tiles = buildList {
                 add(Triple(Icons.Outlined.Receipt, "Orders", "admin/orders"))
                 add(Triple(Icons.Outlined.EventSeat, "Bookings", "admin/bookings"))
+                add(Triple(Icons.Outlined.StarOutline, "Ratings", "admin/ratings"))
                 if (user?.isAdmin == true) {
                     add(Triple(Icons.Outlined.RestaurantMenu, "Menu", "admin/menu"))
-                    add(Triple(Icons.Outlined.TwoWheeler, "Delivery", "admin/delivery"))
+                    add(Triple(Icons.Outlined.DeliveryDining, "Delivery partners", "admin/partners"))
+                    add(Triple(Icons.Outlined.TwoWheeler, "Delivery settings", "admin/delivery"))
                     add(Triple(Icons.Outlined.LocalOffer, "Coupons", "admin/coupons"))
                     add(Triple(Icons.Outlined.People, "Customers", "admin/customers"))
                     add(Triple(Icons.Outlined.BarChart, "Reports", "admin/reports"))
@@ -266,7 +273,7 @@ fun AdminOrderDetailScreen(vm: AdminViewModel, orderId: String, onBack: () -> Un
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Pill(o.status.label(o.type), statusColor(o.status)); Spacer(Modifier.width(8.dp)); Pill(o.type.label, ForestSoft)
             }
-            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest)) {
+            Card(colors = CardDefaults.cardColors(containerColor = Color.White), modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text("Customer", style = MaterialTheme.typography.titleMedium)
                     Text(o.customerName, style = MaterialTheme.typography.bodyLarge)
@@ -280,7 +287,7 @@ fun AdminOrderDetailScreen(vm: AdminViewModel, orderId: String, onBack: () -> Un
                     } else Text("Pickup: " + (o.pickupTime?.takeIf { it != "ASAP" }?.let { prettyTime(it) } ?: "as soon as ready"))
                 }
             }
-            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest)) {
+            Card(colors = CardDefaults.cardColors(containerColor = Color.White), modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp)) {
                     Text("Items", style = MaterialTheme.typography.titleMedium)
                     o.lines.forEach { l ->
@@ -293,15 +300,17 @@ fun AdminOrderDetailScreen(vm: AdminViewModel, orderId: String, onBack: () -> Un
                     if (o.discount > 0) BillRow("Coupon ${o.couponCode.orEmpty()}", "− " + rupees(o.discount))
                     if (o.type == OrderType.DELIVERY) BillRow("Delivery", rupees(o.deliveryFee))
                     BillRow("Total", rupees(o.total), bold = true)
-                    Text("${if (o.paymentMethod == PaymentMethod.ONLINE) "Online" else "Cash / pay on delivery"} · ${o.paymentStatus.label}", style = MaterialTheme.typography.bodySmall)
+                    Text(if (o.paymentMethod == PaymentMethod.ONLINE) "Online payment · ${o.paymentStatus.label}" else if (o.type == OrderType.DELIVERY) "Cash on delivery" else "Pay at pickup", style = MaterialTheme.typography.bodySmall)
                 }
             }
-            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest)) {
+            Card(colors = CardDefaults.cardColors(containerColor = Color.White), modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp)) {
                     Text("History", style = MaterialTheme.typography.titleMedium)
                     o.timeline.forEach { e -> Text("${formatTime(e.at)} — ${e.status.label(o.type)}" + if (e.note.isNotBlank()) " (${e.note})" else "", style = MaterialTheme.typography.bodySmall) }
                 }
             }
+            if (o.type == OrderType.DELIVERY && o.status.isActive) RiderCard(vm, o)
+            if (o.type == OrderType.DELIVERY && o.status == OrderStatus.OUT_FOR_DELIVERY && o.riderUid == null) LiveSharingCard(o)
             val next = OrderStatus.next(o.status, o.type)
             if (next != null && o.status.isActive) PrimaryButton(
                 text = when (next) { OrderStatus.CONFIRMED -> "Accept order"; OrderStatus.PREPARING -> "Start preparing"; OrderStatus.READY -> "Mark ready for pickup"
@@ -311,5 +320,253 @@ fun AdminOrderDetailScreen(vm: AdminViewModel, orderId: String, onBack: () -> Un
             if (o.cancelReason != null) InfoBanner("Cancelled: ${o.cancelReason}")
         }
         if (cancelling) CancelDialog(o, { cancelling = false }) { r -> cancelling = false; scope.launch { vm.cancel(o, r) } }
+    }
+}
+
+
+/** Lets the delivery person share their live location with the customer while the order is out for delivery. */
+@Composable
+private fun LiveSharingCard(o: Order) {
+    val context = LocalContext.current
+    val active by com.parichayam.cafe.delivery.LocationShareService.activeOrderId.collectAsState()
+    val lastSent by com.parichayam.cafe.delivery.LocationShareService.lastSent.collectAsState()
+    var denied by remember { mutableStateOf(false) }
+    val sharingThis = active == o.id
+    fun begin() = com.parichayam.cafe.delivery.LocationShareService.start(context, o.id, o.number)
+    val permission = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions()) { granted ->
+        if (granted[android.Manifest.permission.ACCESS_FINE_LOCATION] == true || granted[android.Manifest.permission.ACCESS_COARSE_LOCATION] == true) { denied = false; begin() } else denied = true
+    }
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(sharingThis) { while (sharingThis) { now = System.currentTimeMillis(); kotlinx.coroutines.delay(5_000) } }
+    Card(colors = CardDefaults.cardColors(containerColor = if (sharingThis) GreenTint else Color.White), modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Outlined.MyLocation, null, tint = Forest)
+                Spacer(Modifier.width(8.dp))
+                Text("Live tracking", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                if (sharingThis) Pill("Sharing", VegGreen)
+            }
+            Text(
+                when {
+                    sharingThis && lastSent != null -> "The customer can see you on the map. Last update ${((now - lastSent!!) / 1000).coerceAtLeast(0)} s ago."
+                    sharingThis -> "Waiting for GPS… keep location turned on."
+                    active != null -> "This phone is sharing location for another order. Starting here will switch to this order."
+                    else -> "If you are delivering this order, share your location so the customer can follow you on the map. It stops automatically when you mark it delivered."
+                },
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (denied) Text("Location permission is needed to share your position. Allow it in Settings › Apps › Parichayam › Permissions.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            if (sharingThis) OutlinedButton(onClick = { com.parichayam.cafe.delivery.LocationShareService.stop(context) }, modifier = Modifier.fillMaxWidth().height(48.dp)) { Text("Stop sharing") }
+            else PrimaryButton("Start sharing my location", onClick = {
+                if (com.parichayam.cafe.delivery.LocationShareService.hasPermission(context)) begin()
+                else permission.launch(buildList {
+                    add(android.Manifest.permission.ACCESS_FINE_LOCATION); add(android.Manifest.permission.ACCESS_COARSE_LOCATION)
+                    if (android.os.Build.VERSION.SDK_INT >= 33) add(android.Manifest.permission.POST_NOTIFICATIONS)
+                }.toTypedArray())
+            })
+        }
+    }
+}
+
+
+@Composable
+fun AdminRatingsScreen(vm: AdminViewModel, onBack: () -> Unit, onOpenOrder: (String) -> Unit) {
+    val reviews by vm.reviews.collectAsState()
+    Scaffold(containerColor = Canvas, topBar = { BackTopBar("Ratings", onBack) }) { pad ->
+        val list = reviews
+        when {
+            list == null -> LoadingBox(Modifier.padding(pad))
+            list.isEmpty() -> EmptyState(Icons.Outlined.StarOutline, "No ratings yet", "Customers can rate an order after it is delivered or picked up.", Modifier.padding(pad))
+            else -> androidx.compose.foundation.lazy.LazyColumn(Modifier.padding(pad), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                item {
+                    val avg = list.map { it.rating }.average()
+                    Card(colors = CardDefaults.cardColors(containerColor = Color.White), modifier = Modifier.fillMaxWidth()) {
+                        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.width(110.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text("%.1f".format(avg), style = MaterialTheme.typography.displaySmall)
+                                Stars(avg.roundToInt(), 16)
+                                Text("${list.size} rating${if (list.size == 1) "" else "s"}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Spacer(Modifier.width(12.dp))
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                (5 downTo 1).forEach { star ->
+                                    val n = list.count { it.rating == star }
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text("$star", style = MaterialTheme.typography.bodySmall, modifier = Modifier.width(12.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                        LinearProgressIndicator(progress = { n / list.size.toFloat() }, modifier = Modifier.weight(1f).height(6.dp).clip(RoundedCornerShape(3.dp)),
+                                            color = if (star >= 4) VegGreen else if (star == 3) Gold else NonVegRed, trackColor = Parchment, drawStopIndicator = {})
+                                        Spacer(Modifier.width(8.dp))
+                                        Text("$n", style = MaterialTheme.typography.bodySmall, modifier = Modifier.width(24.dp))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                items(list.size) { i ->
+                    val r = list[i]
+                    Card(onClick = { onOpenOrder(r.orderId) }, colors = CardDefaults.cardColors(containerColor = Color.White), modifier = Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Stars(r.rating, 18)
+                                Spacer(Modifier.weight(1f))
+                                Text(formatDateTime(r.createdAt), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Text(listOfNotNull(r.customerName.ifBlank { null }, r.orderNumber?.let { "Order #$it" }).joinToString(" · ").ifBlank { "Customer" },
+                                style = MaterialTheme.typography.titleSmall)
+                            if (r.comment.isNotBlank()) Text(r.comment, style = MaterialTheme.typography.bodyMedium)
+                            else Text("No comment", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Stars(n: Int, size: Int) = Row {
+    (1..5).forEach { i -> Icon(if (i <= n) Icons.Filled.Star else Icons.Outlined.StarOutline, null, tint = Gold, modifier = Modifier.size(size.dp)) }
+}
+
+
+/** Shows who is delivering this order, and lets staff assign or change the delivery partner before pickup. */
+@Composable
+private fun RiderCard(vm: AdminViewModel, o: Order) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val partners by vm.partners.collectAsState()
+    val busy by vm.busy.collectAsState()
+    var picking by remember { mutableStateOf(false) }
+    val canChange = o.status in listOf(OrderStatus.PLACED, OrderStatus.CONFIRMED, OrderStatus.PREPARING)
+    Card(colors = CardDefaults.cardColors(containerColor = Color.White), modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp)) {
+            Text("Delivery partner", style = MaterialTheme.typography.titleMedium)
+            Spacer(Modifier.height(8.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(40.dp).background(GreenTint, androidx.compose.foundation.shape.CircleShape), contentAlignment = Alignment.Center) {
+                    if (o.riderName != null) Text(o.riderName.take(1).uppercase(), color = Forest, style = MaterialTheme.typography.titleMedium)
+                    else Icon(Icons.Outlined.DeliveryDining, null, tint = Forest)
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(o.riderName ?: "Not assigned", style = MaterialTheme.typography.bodyLarge)
+                    Text(
+                        when {
+                            o.riderName == null -> "Assign someone, or any partner can accept it from their app."
+                            o.status == OrderStatus.OUT_FOR_DELIVERY -> "Picked up · on the way"
+                            else -> "+91 ${o.riderPhone.orEmpty()} · waiting for pickup"
+                        },
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                if (!o.riderPhone.isNullOrBlank()) IconButton(onClick = { context.dial(o.riderPhone) }) { Icon(Icons.Outlined.Call, "Call delivery partner", tint = Forest) }
+            }
+            if (canChange) {
+                Spacer(Modifier.height(8.dp))
+                OutlinedButton(onClick = { picking = true }, enabled = busy != o.id, modifier = Modifier.fillMaxWidth()) {
+                    Text(if (o.riderUid == null) "Assign delivery partner" else "Change delivery partner")
+                }
+            }
+        }
+    }
+    if (picking) AlertDialog(
+        onDismissRequest = { picking = false },
+        title = { Text("Assign delivery partner") },
+        text = {
+            val list = partners
+            when {
+                list == null -> LinearProgressIndicator(Modifier.fillMaxWidth())
+                list.isEmpty() -> Text("No delivery partners yet. Add them from Dashboard › Delivery partners.")
+                else -> Column {
+                    list.forEach { p ->
+                        Row(Modifier.fillMaxWidth().clickable { picking = false; scope.launch { vm.assignRider(o, p.uid) } }.padding(vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            RadioButton(selected = p.uid == o.riderUid, onClick = null)
+                            Spacer(Modifier.width(8.dp))
+                            Column { Text(p.name, style = MaterialTheme.typography.bodyLarge); Text("+91 ${p.phone}", style = MaterialTheme.typography.bodySmall) }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { picking = false }) { Text("Close") } },
+        dismissButton = if (o.riderUid != null) ({ TextButton(onClick = { picking = false; scope.launch { vm.assignRider(o, null) } }) { Text("Unassign", color = MaterialTheme.colorScheme.error) } }) else null,
+    )
+}
+
+/** Admin: add and remove delivery partners. They log in with their own mobile number and OTP. */
+@Composable
+fun AdminPartnersScreen(vm: AdminViewModel, onBack: () -> Unit) {
+    val partners by vm.partners.collectAsState()
+    val busy by vm.busy.collectAsState()
+    val scope = rememberCoroutineScope()
+    val host = remember { SnackbarHostState() }
+    var adding by remember { mutableStateOf(false) }
+    var removing by remember { mutableStateOf<com.parichayam.cafe.data.repo.DeliveryPartner?>(null) }
+    AdminErrorSnackbar(vm, host)
+    Scaffold(
+        containerColor = Canvas, topBar = { BackTopBar("Delivery partners", onBack) }, snackbarHost = { SnackbarHost(host) },
+        floatingActionButton = { ExtendedFloatingActionButton(onClick = { adding = true }, containerColor = Forest, contentColor = Color.White,
+            icon = { Icon(Icons.Outlined.PersonAdd, null) }, text = { Text("Add partner") }) },
+    ) { pad ->
+        val list = partners
+        when {
+            list == null -> LoadingBox(Modifier.padding(pad))
+            list.isEmpty() -> EmptyState(Icons.Outlined.DeliveryDining, "No delivery partners yet", "Add your delivery staff by mobile number. They log in to this app with an OTP and get their own delivery dashboard.", Modifier.padding(pad))
+            else -> LazyColumn(Modifier.padding(pad), contentPadding = PaddingValues(16.dp, 16.dp, 16.dp, 96.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                item { Text("They log in with their mobile number and OTP. Removing someone signs them out of the delivery dashboard.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                items(list, key = { it.uid }) { p ->
+                    Card(colors = CardDefaults.cardColors(containerColor = Color.White), modifier = Modifier.fillMaxWidth()) {
+                        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.size(44.dp).background(GreenTint, androidx.compose.foundation.shape.CircleShape), contentAlignment = Alignment.Center) {
+                                Text(p.name.take(1).uppercase(), color = Forest, style = MaterialTheme.typography.titleMedium)
+                            }
+                            Spacer(Modifier.width(12.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(p.name, style = MaterialTheme.typography.titleMedium)
+                                Text("+91 ${p.phone}" + (if (p.since > 0) " · since ${formatDate(p.since)}" else ""), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            if (busy == p.uid) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                            else TextButton(onClick = { removing = p }) { Text("Remove", color = MaterialTheme.colorScheme.error) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if (adding) {
+        var name by remember { mutableStateOf("") }
+        var phone by remember { mutableStateOf("") }
+        val valid = name.trim().length >= 2 && normalizeIndianMobile(phone) != null
+        AlertDialog(
+            onDismissRequest = { adding = false },
+            title = { Text("Add delivery partner") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(name, { name = it.take(60) }, label = { Text("Full name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(phone, { phone = it.filter(Char::isDigit).take(10) }, label = { Text("Mobile number") }, prefix = { Text("+91 ") }, singleLine = true,
+                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Phone), modifier = Modifier.fillMaxWidth())
+                    Text("They will log in with this number and get the delivery dashboard.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = valid && busy != "partner", onClick = {
+                    val n = name.trim(); val ph = normalizeIndianMobile(phone)!!
+                    scope.launch { if (vm.addPartner(n, ph)) { adding = false; host.showSnackbar("$n added as a delivery partner") } }
+                }) { Text(if (busy == "partner") "Adding…" else "Add") }
+            },
+            dismissButton = { TextButton(onClick = { adding = false }) { Text("Cancel") } },
+        )
+    }
+    removing?.let { p ->
+        AlertDialog(
+            onDismissRequest = { removing = null },
+            title = { Text("Remove ${p.name}?") },
+            text = { Text("They will lose access to the delivery dashboard. Orders assigned to them that haven't been picked up will become available to other partners.") },
+            confirmButton = { TextButton(onClick = { removing = null; scope.launch { if (vm.removePartner(p.uid)) host.showSnackbar("${p.name} removed") } }) { Text("Remove", color = MaterialTheme.colorScheme.error) } },
+            dismissButton = { TextButton(onClick = { removing = null }) { Text("Cancel") } },
+        )
     }
 }

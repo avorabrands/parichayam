@@ -28,7 +28,43 @@ data class Customer(val uid: String, val name: String, val phone: String, val em
  * Staff/admin operations. Firestore security rules and Cloud Functions enforce the role check;
  * these calls fail for ordinary customers even if someone reaches the screens.
  */
+data class Review(
+    val orderId: String, val rating: Int, val comment: String, val createdAt: Long,
+    val customerName: String, val orderNumber: String?,
+)
+
 class AdminRepository {
+    fun partners(): Flow<List<DeliveryPartner>> = if (!Backend.ready) flowOf(emptyList()) else callbackFlow {
+        val reg = Backend.db.collection("users").whereEqualTo("role", "delivery").addSnapshotListener { s, e ->
+            if (e != null) { close(e); return@addSnapshotListener }
+            trySend(s?.documents?.map {
+                DeliveryPartner(it.id, it.getString("name").orEmpty(), it.getString("phone10") ?: it.getString("phone").orEmpty().removePrefix("+91"),
+                    it.getTimestamp("partnerSince")?.toDate()?.time ?: 0L)
+            }?.sortedBy { it.name.lowercase() } ?: emptyList())
+        }
+        awaitClose { reg.remove() }
+    }
+
+    suspend fun addPartner(name: String, phone: String) { Backend.call("manageDeliveryPartner", mapOf("action" to "add", "name" to name, "phone" to phone)) }
+    suspend fun removePartner(uid: String) { Backend.call("manageDeliveryPartner", mapOf("action" to "remove", "uid" to uid)) }
+    suspend fun assignRider(orderId: String, riderUid: String?) { Backend.call("assignRider", mapOf("orderId" to orderId, "riderUid" to (riderUid ?: ""))) }
+
+    fun reviews(): Flow<List<Review>> = if (!Backend.ready) flowOf(emptyList()) else callbackFlow {
+        val reg = Backend.db.collection("reviews").orderBy("createdAt", Query.Direction.DESCENDING).limit(200)
+            .addSnapshotListener { s, e ->
+                if (e != null) { close(e); return@addSnapshotListener }
+                trySend(s?.documents?.map {
+                    Review(
+                        orderId = it.id, rating = (it.getLong("rating") ?: 0L).toInt(), comment = it.getString("comment").orEmpty(),
+                        createdAt = it.getTimestamp("createdAt")?.toDate()?.time ?: 0L,
+                        customerName = it.getString("customerName").orEmpty(),
+                        orderNumber = it.get("orderNumber")?.toString(),
+                    )
+                } ?: emptyList())
+            }
+        awaitClose { reg.remove() }
+    }
+
 
     /** Orders since the start of the current month (enough for the dashboard and queue). */
     fun recentOrders(): Flow<List<Order>> = if (!Backend.ready) flowOf(emptyList()) else callbackFlow {

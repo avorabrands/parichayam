@@ -89,6 +89,11 @@ fun AppRoot(container: AppContainer, pendingIntent: MutableStateFlow<Intent?>) {
         val baseRoute = route?.substringBefore("?")
         val showTabs = TABS.any { it.route == baseRoute }
 
+        // Delivery partners get their own dashboard instead of the customer tabs.
+        LaunchedEffect(user?.isDelivery, baseRoute) {
+            if (user?.isDelivery == true && TABS.any { it.route == baseRoute }) nav.navigate("delivery") { popUpTo(nav.graph.id) { inclusive = true } }
+        }
+
         // Notification taps: open the order (or the admin queue for staff alerts) once past splash.
         val pending by pendingIntent.collectAsState()
         LaunchedEffect(pending, route) {
@@ -98,6 +103,8 @@ fun AppRoot(container: AppContainer, pendingIntent: MutableStateFlow<Intent?>) {
             val target = intent.getStringExtra(NotificationChannels.EXTRA_TARGET)
             pendingIntent.value = null
             when {
+                target == "delivery" && orderId != null -> nav.navigate("delivery/order/$orderId")
+                target == "delivery" -> nav.navigate("delivery")
                 target?.startsWith("admin") == true && orderId != null -> nav.navigate("admin/order/$orderId")
                 target?.startsWith("admin/") == true -> nav.navigate(target)
                 target == "admin" -> nav.navigate("admin/orders")
@@ -224,6 +231,19 @@ fun AppRoot(container: AppContainer, pendingIntent: MutableStateFlow<Intent?>) {
                     }
                     composable("my_bookings") { MyBookingsScreen(bookingVm, onBack = { nav.popBackStack() }, onNew = { nav.navigate("booking") }) }
 
+                    // ---- Delivery partners
+                    composable("delivery") {
+                        val dvm: com.parichayam.cafe.ui.delivery.DeliveryViewModel = viewModel { com.parichayam.cafe.ui.delivery.DeliveryViewModel(container) }
+                        com.parichayam.cafe.ui.delivery.DeliveryDashboardScreen(dvm, onOpen = { nav.navigate("delivery/order/$it") },
+                            onSignedOut = { nav.navigate("home") { popUpTo(nav.graph.id) { inclusive = true } } })
+                    }
+                    composable("delivery/order/{id}") { e ->
+                        val dvm: com.parichayam.cafe.ui.delivery.DeliveryViewModel = viewModel { com.parichayam.cafe.ui.delivery.DeliveryViewModel(container) }
+                        com.parichayam.cafe.ui.delivery.DeliveryOrderScreen(dvm, e.arguments?.getString("id").orEmpty(), onBack = {
+                            if (!nav.popBackStack()) nav.navigate("delivery") { popUpTo(nav.graph.id) { inclusive = true } }
+                        })
+                    }
+
                     // ---- Staff / admin (server rules enforce roles; the guard only hides screens)
                     adminGraph(nav, container)
                 }
@@ -246,11 +266,13 @@ private fun androidx.navigation.NavGraphBuilder.adminGraph(nav: NavHostControlle
     composable("admin") { val v = vm(); StaffGuard(v, onBack = back) { AdminDashboardScreen(v, onBack = back, onNavigate = { nav.navigate(it) }) } }
     composable("admin/orders") { val v = vm(); StaffGuard(v, onBack = back) { AdminOrdersScreen(v, onBack = back, onOpen = { nav.navigate("admin/order/$it") }) } }
     composable("admin/order/{id}") { e -> val v = vm(); StaffGuard(v, onBack = back) { AdminOrderDetailScreen(v, e.arguments?.getString("id").orEmpty(), onBack = back) } }
+    composable("admin/ratings") { val v = vm(); StaffGuard(v, onBack = back) { AdminRatingsScreen(v, onBack = back, onOpenOrder = { nav.navigate("admin/order/$it") }) } }
     composable("admin/bookings") { val v = vm(); StaffGuard(v, onBack = back) { AdminBookingsScreen(v, onBack = back) } }
     composable("admin/menu") { val v = vm(); StaffGuard(v, adminOnly = true, onBack = back) { AdminMenuScreen(v, onBack = back, onEdit = { id -> nav.navigate("admin/item" + (id?.let { "?id=$it" } ?: "")) }) } }
     composable("admin/item?id={id}", arguments = listOf(navArgument("id") { type = NavType.StringType; nullable = true; defaultValue = null })) { e ->
         val v = vm(); StaffGuard(v, adminOnly = true, onBack = back) { AdminItemEditScreen(v, e.arguments?.getString("id"), onBack = back) }
     }
+    composable("admin/partners") { val v = vm(); StaffGuard(v, adminOnly = true, onBack = back) { AdminPartnersScreen(v, onBack = back) } }
     composable("admin/delivery") { val v = vm(); StaffGuard(v, adminOnly = true, onBack = back) { AdminDeliveryScreen(v, onBack = back) } }
     composable("admin/coupons") { val v = vm(); StaffGuard(v, adminOnly = true, onBack = back) { AdminCouponsScreen(v, onBack = back) } }
     composable("admin/customers") { val v = vm(); StaffGuard(v, adminOnly = true, onBack = back) { AdminCustomersScreen(v, onBack = back, onOpen = { nav.navigate("admin/customer/$it") }) } }
