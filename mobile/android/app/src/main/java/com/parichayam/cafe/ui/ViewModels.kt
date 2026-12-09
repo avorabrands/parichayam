@@ -223,6 +223,10 @@ data class LoginUi(
     val loading: Boolean = false,
     val error: String? = null,
     val secondsLeft: Int = 0,
+    /** True when the code comes from our own SMS sender and is checked by the backend. */
+    val serverOtp: Boolean = false,
+    /** Increases with every code we send, so the SMS reader restarts on resend. */
+    val sends: Int = 0,
 )
 
 class AuthViewModel(private val c: AppContainer) : ViewModel() {
@@ -238,11 +242,22 @@ class AuthViewModel(private val c: AppContainer) : ViewModel() {
 
     fun sendCode(activity: Activity, phone10: String, resend: Boolean = false) {
         _ui.update { it.copy(phone = phone10, loading = true, error = null) }
-        c.auth.startPhoneVerification(activity, phone10, if (resend) _ui.value.resendToken else null) { ev ->
-            when (ev) {
-                is PhoneEvent.CodeSent -> { _ui.update { it.copy(step = 1, verificationId = ev.verificationId, resendToken = ev.token, loading = false) }; startTimer() }
-                PhoneEvent.AutoVerified -> _ui.update { it.copy(loading = false) }
-                is PhoneEvent.Failed -> _ui.update { it.copy(loading = false, error = ev.message) }
+        viewModelScope.launch {
+            val server = try { c.auth.requestServerOtp(phone10) } catch (e: Exception) {
+                // An older backend without requestOtp: keep using Firebase phone auth.
+                if ((e as? com.google.firebase.functions.FirebaseFunctionsException)?.code == com.google.firebase.functions.FirebaseFunctionsException.Code.NOT_FOUND) false
+                else { _ui.update { it.copy(loading = false, error = e.friendly()) }; return@launch }
+            }
+            if (server) {
+                _ui.update { it.copy(step = 1, serverOtp = true, loading = false, sends = it.sends + 1) }; startTimer()
+                return@launch
+            }
+            c.auth.startPhoneVerification(activity, phone10, if (resend) _ui.value.resendToken else null) { ev ->
+                when (ev) {
+                    is PhoneEvent.CodeSent -> { _ui.update { it.copy(step = 1, serverOtp = false, verificationId = ev.verificationId, resendToken = ev.token, loading = false) }; startTimer() }
+                    PhoneEvent.AutoVerified -> _ui.update { it.copy(loading = false) }
+                    is PhoneEvent.Failed -> _ui.update { it.copy(loading = false, error = ev.message) }
+                }
             }
         }
     }
@@ -255,6 +270,13 @@ class AuthViewModel(private val c: AppContainer) : ViewModel() {
     }
 
     fun verify(code: String) = viewModelScope.launch {
+        if (_ui.value.loading) return@launch
+        if (_ui.value.serverOtp) {
+            _ui.update { it.copy(loading = true, error = null) }
+            try { c.auth.verifyServerOtp(_ui.value.phone, code.trim()); _ui.update { it.copy(loading = false) } }
+            catch (e: Exception) { _ui.update { it.copy(loading = false, error = e.friendly()) } }
+            return@launch
+        }
         val id = _ui.value.verificationId ?: return@launch
         _ui.update { it.copy(loading = true, error = null) }
         try { c.auth.verifyCode(id, code.trim()); _ui.update { it.copy(loading = false) } }

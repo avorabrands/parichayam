@@ -113,6 +113,8 @@ dependencies {
 
     implementation("com.razorpay:checkout:1.6.41")
     implementation("com.google.android.gms:play-services-location:21.3.0")
+    // SMS User Consent: fills in the login code from our own SMS sender, no SMS permission needed
+    implementation("com.google.android.gms:play-services-auth-api-phone:18.2.0")
     implementation("com.google.maps.android:maps-compose:6.4.1")
     implementation("com.google.android.play:app-update-ktx:2.1.0")
 

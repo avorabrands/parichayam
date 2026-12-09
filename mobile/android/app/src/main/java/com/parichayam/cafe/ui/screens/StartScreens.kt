@@ -2,7 +2,18 @@
 
 package com.parichayam.cafe.ui.screens
 
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.Animatable
+import androidx.core.content.ContextCompat
+import androidx.core.os.BundleCompat
+import com.google.android.gms.auth.api.phone.SmsRetriever
+import com.google.android.gms.common.api.CommonStatusCodes
+import com.google.android.gms.common.api.Status
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -118,7 +129,29 @@ fun LoginScreen(vm: AuthViewModel, onBack: () -> Unit, onLoggedIn: (needsProfile
     LaunchedEffect(user, loaded, profile) {
         if (user != null && loaded) { onLoggedIn(profile?.name.isNullOrBlank()); vm.reset() }
     }
-    DisposableEffect(Unit) { onDispose { } }
+    // Our own SMS sender: Android asks once "Allow Parichayam to read this message?" and fills the code in.
+    // Needs no SMS permission. (Firebase phone auth fills the code in by itself.)
+    val ctx = LocalContext.current
+    val consent = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+        val sms = r.data?.getStringExtra(SmsRetriever.EXTRA_SMS_MESSAGE).orEmpty()
+        Regex("""\b(\d{6})\b""").find(sms)?.groupValues?.get(1)?.let { code = it; vm.verify(it) }
+    }
+    DisposableEffect(ui.step, ui.serverOtp, ui.sends) {
+        if (ui.step != 1 || !ui.serverOtp) return@DisposableEffect onDispose { }
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(c: Context, i: Intent) {
+                if (i.action != SmsRetriever.SMS_RETRIEVED_ACTION) return
+                val extras = i.extras ?: return
+                val status = BundleCompat.getParcelable(extras, SmsRetriever.EXTRA_STATUS, Status::class.java) ?: return
+                if (status.statusCode != CommonStatusCodes.SUCCESS) return
+                val ask = BundleCompat.getParcelable(extras, SmsRetriever.EXTRA_CONSENT_INTENT, Intent::class.java) ?: return
+                runCatching { consent.launch(ask) }
+            }
+        }
+        ContextCompat.registerReceiver(ctx, receiver, IntentFilter(SmsRetriever.SMS_RETRIEVED_ACTION), SmsRetriever.SEND_PERMISSION, null, ContextCompat.RECEIVER_EXPORTED)
+        SmsRetriever.getClient(ctx).startSmsUserConsent(null)
+        onDispose { runCatching { ctx.unregisterReceiver(receiver) } }
+    }
 
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).verticalScroll(rememberScrollState()).imePadding()) {
         LightStatusBarIcons()

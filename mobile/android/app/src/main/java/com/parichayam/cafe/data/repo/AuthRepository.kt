@@ -117,6 +117,22 @@ class AuthRepository(private val scope: CoroutineScope) {
         PhoneAuthProvider.verifyPhoneNumber(builder.build())
     }
 
+    /**
+     * Asks the backend to send the code from the restaurant's own SMS sender.
+     * Returns false when the backend says to use Firebase phone auth instead.
+     */
+    suspend fun requestServerOtp(phone10: String): Boolean {
+        if (!Backend.ready) throw IllegalStateException(Backend.NOT_CONFIGURED)
+        return Backend.call("requestOtp", mapOf("phone" to phone10))["mode"] == "server"
+    }
+
+    /** Checks the code on the backend, then signs in with the token it returns. */
+    suspend fun verifyServerOtp(phone10: String, code: String) {
+        val token = Backend.call("verifyOtp", mapOf("phone" to phone10, "code" to code))["token"] as? String
+            ?: error("Couldn't verify the code. Try again.")
+        Backend.auth.signInWithCustomToken(token).await()
+    }
+
     suspend fun verifyCode(verificationId: String, code: String) {
         val credential = PhoneAuthProvider.getCredential(verificationId, code)
         Backend.auth.signInWithCredential(credential).await()
