@@ -89,6 +89,10 @@ fun DeliveryDashboardScreen(vm: DeliveryViewModel, onOpen: (String) -> Unit, onS
     val scope = rememberCoroutineScope()
     val host = remember { SnackbarHostState() }
     var confirmLogout by remember { mutableStateOf(false) }
+    // Leave only once the sign-out has finished; leaving earlier sent the still-signed-in partner straight back here.
+    var loggingOut by remember { mutableStateOf(false) }
+    val user by vm.user.collectAsState()
+    LaunchedEffect(loggingOut, user) { if (loggingOut && user == null) onSignedOut() }
     LightStatusBarIcons()
 
     Scaffold(containerColor = Canvas, snackbarHost = { SnackbarHost(host) }, contentWindowInsets = WindowInsets(0)) { pad ->
@@ -155,9 +159,18 @@ fun DeliveryDashboardScreen(vm: DeliveryViewModel, onOpen: (String) -> Unit, onS
         onDismissRequest = { confirmLogout = false },
         title = { Text("Log out?") },
         text = { Text("You won't get new delivery alerts on this phone until you log in again.") },
-        confirmButton = { TextButton(onClick = { confirmLogout = false; vm.signOut(); onSignedOut() }) { Text("Log out") } },
+        confirmButton = { TextButton(onClick = { confirmLogout = false; loggingOut = true; vm.signOut() }) { Text("Log out") } },
         dismissButton = { TextButton(onClick = { confirmLogout = false }) { Text("Cancel") } },
     )
+    if (loggingOut) androidx.compose.ui.window.Dialog(onDismissRequest = {}) {
+        Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp), color = Color.White) {
+            Row(Modifier.padding(horizontal = 24.dp, vertical = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+                CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.5.dp, color = Forest)
+                Spacer(Modifier.width(16.dp))
+                Text("Logging out…", style = MaterialTheme.typography.bodyLarge)
+            }
+        }
+    }
 }
 
 @Composable

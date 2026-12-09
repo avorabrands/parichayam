@@ -197,14 +197,18 @@ class AuthRepository(private val scope: CoroutineScope) {
         Backend.auth.signOut()
     }
 
+    /** Stops push alerts to this phone for the account, then signs out. Signs out anyway after 6 s on a slow network. */
     fun signOut() {
         if (!Backend.ready) return
         val u = Backend.auth.currentUser
+        var done = false
+        val finish = { if (!done) { done = true; Backend.auth.signOut() } }
+        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ finish() }, 6000)
         FirebaseMessaging.getInstance().token.addOnSuccessListener { token ->
-            if (u == null) { Backend.auth.signOut(); return@addOnSuccessListener }
+            if (u == null) { finish(); return@addOnSuccessListener }
             Backend.db.collection("users").document(u.uid)
                 .set(mapOf("fcmTokens" to FieldValue.arrayRemove(token)), SetOptions.merge())
-                .addOnCompleteListener { Backend.auth.signOut() }
-        }.addOnFailureListener { Backend.auth.signOut() }
+                .addOnCompleteListener { finish() }
+        }.addOnFailureListener { finish() }
     }
 }
