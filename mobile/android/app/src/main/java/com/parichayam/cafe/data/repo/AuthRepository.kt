@@ -74,6 +74,7 @@ class AuthRepository(private val scope: CoroutineScope) {
                     email = it.getString("email").orEmpty(),
                     role = it.getString("role"),
                     createdAt = it.getTimestamp("createdAt")?.toDate()?.time ?: 0L,
+                    photoUrl = it.getString("photoUrl").orEmpty(),
                 )
             }
         }
@@ -153,6 +154,33 @@ class AuthRepository(private val scope: CoroutineScope) {
         )
         if (_profile.value == null) data["createdAt"] = FieldValue.serverTimestamp()
         Backend.db.collection("users").document(u.uid).set(data, SetOptions.merge()).await()
+    }
+
+    /** Shrinks the picked photo to a 512 px JPEG, uploads it to avatars/{uid}/ and saves the link on the profile. */
+    suspend fun uploadPhoto(context: android.content.Context, uri: android.net.Uri) {
+        val u = Backend.auth.currentUser ?: error("Please log in again.")
+        val bytes = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val src = android.graphics.ImageDecoder.createSource(context.contentResolver, uri)
+            val bmp = android.graphics.ImageDecoder.decodeBitmap(src) { d, info, _ ->
+                val longest = maxOf(info.size.width, info.size.height)
+                if (longest > 512) d.setTargetSize(info.size.width * 512 / longest, info.size.height * 512 / longest)
+                d.allocator = android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE
+            }
+            java.io.ByteArrayOutputStream().also { bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 85, it) }.toByteArray()
+        }
+        val ref = Backend.storage.reference.child("avatars/${u.uid}/photo.jpg")
+        ref.putBytes(bytes, com.google.firebase.storage.StorageMetadata.Builder().setContentType("image/jpeg").build()).await()
+        val url = ref.downloadUrl.await().toString()
+        val data = mutableMapOf<String, Any?>("photoUrl" to url, "updatedAt" to FieldValue.serverTimestamp())
+        if (_profile.value == null) { data["createdAt"] = FieldValue.serverTimestamp(); data["phone"] = u.phoneNumber ?: "" }
+        Backend.db.collection("users").document(u.uid).set(data, SetOptions.merge()).await()
+    }
+
+    suspend fun removePhoto() {
+        val u = Backend.auth.currentUser ?: error("Please log in again.")
+        runCatching { Backend.storage.reference.child("avatars/${u.uid}/photo.jpg").delete().await() }
+        Backend.db.collection("users").document(u.uid)
+            .set(mapOf("photoUrl" to "", "updatedAt" to FieldValue.serverTimestamp()), SetOptions.merge()).await()
     }
 
     fun registerPushToken() {

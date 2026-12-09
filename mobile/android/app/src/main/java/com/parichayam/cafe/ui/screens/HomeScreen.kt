@@ -15,6 +15,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.ShoppingBag
 import androidx.compose.material.icons.outlined.Storefront
@@ -113,6 +114,8 @@ fun HomeScreen(
                     ModeChip(Icons.Outlined.Storefront, "Takeaway", if (delivery.takeawayEnabled) "Pick up hot" else "Paused today",
                         cart.type == OrderType.TAKEAWAY, delivery.takeawayEnabled, Modifier.weight(1f)) { vm.setOrderType(OrderType.TAKEAWAY) }
                 }
+                Spacer(Modifier.height(10.dp))
+                StatusStrip(delivery, cart.type)
             }
         }
 
@@ -248,4 +251,37 @@ private fun ModeChip(icon: androidx.compose.ui.graphics.vector.ImageVector, titl
             }
         }
     }
+}
+
+/** Swiggy/Zomato-style line under the header: open status and how long the order takes, from the admin settings. */
+@Composable
+private fun StatusStrip(d: DeliverySettings, type: OrderType) {
+    val now = remember { java.time.LocalTime.now() }
+    val open = runCatching { java.time.LocalTime.parse(d.openTime) }.getOrNull()
+    val close = runCatching { java.time.LocalTime.parse(d.closeTime) }.getOrNull()
+    val isOpen = open == null || close == null || if (close > open) now >= open && now < close else now >= open || now < close
+    val status = when {
+        open == null || close == null -> "Open"
+        isOpen -> "Open now · till ${clock(close)}"
+        else -> "Closed · opens ${clock(open)}"
+    }
+    val mins = if (type == OrderType.DELIVERY) d.prepMinutes + d.deliveryMinutes else d.prepMinutes
+    Row(Modifier.padding(end = 8.dp, start = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(8.dp).clip(CircleShape).background(if (isOpen) VegGreen else NonVegRed))
+        Spacer(Modifier.width(6.dp))
+        Text(status, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = if (isOpen) Ink else NonVegRed)
+        if (isOpen) {
+            Text("  ·  ", color = Muted, style = MaterialTheme.typography.labelLarge)
+            Icon(Icons.Outlined.Schedule, null, tint = Muted, modifier = Modifier.size(15.dp))
+            Spacer(Modifier.width(4.dp))
+            Text(if (type == OrderType.DELIVERY) "$mins–${mins + 10} min" else "Ready in ~$mins min",
+                style = MaterialTheme.typography.labelLarge, color = Muted)
+        }
+    }
+}
+
+private fun clock(t: java.time.LocalTime): String {
+    val h = if (t.hour % 12 == 0) 12 else t.hour % 12
+    val ap = if (t.hour < 12) "am" else "pm"
+    return if (t.minute == 0) "$h $ap" else "$h:%02d $ap".format(t.minute)
 }

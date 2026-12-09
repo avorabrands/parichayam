@@ -50,9 +50,13 @@ class MenuViewModel(private val c: AppContainer) : ViewModel() {
     val filter = MutableStateFlow(MenuFilter.ALL)
     val sort = MutableStateFlow(MenuSort.RECOMMENDED)
 
-    val filtered: StateFlow<List<MenuItem>> = combine(items, query, filter, sort) { list, q, f, s ->
+    val extras = MutableStateFlow(MenuExtras())
+
+    fun clearFilters() { query.value = ""; filter.value = MenuFilter.ALL; sort.value = MenuSort.RECOMMENDED; extras.value = MenuExtras() }
+
+    val filtered: StateFlow<List<MenuItem>> = combine(items, query, filter, sort, extras) { list, q, f, s, x ->
         val t = q.trim().lowercase()
-        val base = list.filter { f.matches(it) && (t.isEmpty() || it.name.lowercase().contains(t) || it.groupLabel.lowercase().contains(t) || it.offer.lowercase().contains(t)) }
+        val base = list.filter { f.matches(it) && x.matches(it) && (t.isEmpty() || it.name.lowercase().contains(t) || it.groupLabel.lowercase().contains(t) || it.offer.lowercase().contains(t)) }
         when (s) {
             MenuSort.RECOMMENDED -> base.sortedWith(compareByDescending<MenuItem> { it.available }.thenBy { it.sortOrder })
             MenuSort.PRICE_LOW -> base.sortedBy { it.price }
@@ -311,6 +315,8 @@ class AuthViewModel(private val c: AppContainer) : ViewModel() {
     }
 
     suspend fun saveProfile(name: String, email: String): String? = try { c.auth.saveProfile(name, email); null } catch (e: Exception) { e.friendly() }
+    suspend fun uploadPhoto(context: android.content.Context, uri: android.net.Uri): String? = try { c.auth.uploadPhoto(context, uri); null } catch (e: Exception) { e.friendly() }
+    suspend fun removePhoto(): String? = try { c.auth.removePhoto(); null } catch (e: Exception) { e.friendly() }
     fun refreshRole() = viewModelScope.launch { c.auth.refreshRole() }
     fun signOut() { c.auth.signOut() }
     suspend fun deleteAccount(): String? = try { c.auth.deleteAccount(); null } catch (e: Exception) { e.friendly() }

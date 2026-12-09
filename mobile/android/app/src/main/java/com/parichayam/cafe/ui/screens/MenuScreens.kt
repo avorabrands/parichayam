@@ -1,4 +1,4 @@
-@file:OptIn(ExperimentalMaterial3Api::class)
+@file:OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.ExperimentalFoundationApi::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 
 package com.parichayam.cafe.ui.screens
 
@@ -7,6 +7,17 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material.icons.outlined.MenuBook
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.em
+import com.parichayam.cafe.data.model.FoodGroup
+import com.parichayam.cafe.data.model.MenuExtras
+import com.parichayam.cafe.data.model.PriceBand
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
+import androidx.compose.material.icons.outlined.Star
+import androidx.compose.material.icons.outlined.Tune
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -54,6 +65,8 @@ fun ExploreScreen(vm: MenuViewModel, focusSearch: Boolean, onOpenItem: (String) 
     val focusManager = LocalFocusManager.current
     var searchFocused by remember { mutableStateOf(false) }
     var sortOpen by remember { mutableStateOf(false) }
+    val extras by vm.extras.collectAsState()
+    var filtersOpen by remember { mutableStateOf(false) }
     LaunchedEffect(focusSearch) { if (focusSearch) runCatching { focus.requestFocus() } }
 
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).padding(top = contentPadding.calculateTopPadding())) {
@@ -86,6 +99,31 @@ fun ExploreScreen(vm: MenuViewModel, focusSearch: Boolean, onOpenItem: (String) 
             }
         }
         LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            item {
+                val n = extras.count + (if (sort != MenuSort.RECOMMENDED) 1 else 0)
+                FilterChip(
+                    selected = n > 0, onClick = { filtersOpen = true },
+                    label = { Text(if (n > 0) "Filters · $n" else "Filters") },
+                    leadingIcon = { Icon(Icons.Outlined.Tune, null, Modifier.size(18.dp)) },
+                    trailingIcon = { Icon(Icons.Outlined.KeyboardArrowDown, null, Modifier.size(18.dp)) },
+                    shape = RoundedCornerShape(10.dp),
+                    colors = FilterChipDefaults.filterChipColors(containerColor = Color.White, labelColor = Ink, selectedContainerColor = GreenTint, selectedLabelColor = Forest,
+                        iconColor = Ink, selectedLeadingIconColor = Forest, selectedTrailingIconColor = Forest),
+                    border = FilterChipDefaults.filterChipBorder(enabled = true, selected = n > 0, borderColor = Hairline, selectedBorderColor = Forest, selectedBorderWidth = 1.dp),
+                    modifier = Modifier.height(38.dp),
+                )
+            }
+            item {
+                FilterChip(
+                    selected = extras.bestseller, onClick = { vm.extras.value = extras.copy(bestseller = !extras.bestseller) },
+                    label = { Text("Bestseller") },
+                    leadingIcon = { Icon(Icons.Outlined.Star, null, Modifier.size(16.dp), tint = Gold) },
+                    shape = RoundedCornerShape(10.dp),
+                    colors = FilterChipDefaults.filterChipColors(containerColor = Color.White, labelColor = Ink, selectedContainerColor = GreenTint, selectedLabelColor = Forest),
+                    border = FilterChipDefaults.filterChipBorder(enabled = true, selected = extras.bestseller, borderColor = Hairline, selectedBorderColor = Forest, selectedBorderWidth = 1.dp),
+                    modifier = Modifier.height(38.dp),
+                )
+            }
             items(MenuFilter.entries) { f ->
                 FilterChip(
                     selected = f == filter, onClick = { vm.filter.value = f }, label = { Text(f.label) },
@@ -110,19 +148,75 @@ fun ExploreScreen(vm: MenuViewModel, focusSearch: Boolean, onOpenItem: (String) 
             }
         }
         if (list.isEmpty()) {
-            EmptyState(Icons.Outlined.SearchOff, "No dishes found", "Try another word or clear the filters.", action = "Show all items") {
-                vm.query.value = ""; vm.filter.value = MenuFilter.ALL
-            }
+            EmptyState(Icons.Outlined.SearchOff, "No dishes found", "Try another word or clear the filters.", action = "Show all items") { vm.clearFilters() }
         } else {
-            LazyColumn(
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 0.dp, bottom = contentPadding.calculateBottomPadding() + 16.dp),
-            ) {
-                items(list, key = { it.id }) { item ->
-                    FoodRow(item, qty[item.id] ?: 0, { onOpenItem(item.id) }, { vm.add(item.id) }, { vm.setQty(item.id, it) })
+            // Like a Swiggy restaurant page: whole menu split into categories with sticky headings
+            // and a floating MENU button to jump between them. Searches, filters and sorts stay one flat list.
+            val grouped = query.isBlank() && filter == MenuFilter.ALL && sort == MenuSort.RECOMMENDED && extras == MenuExtras()
+            val sections = remember(list, grouped) {
+                if (!grouped) emptyList() else
+                    FoodGroup.entries.map { g -> g.label to list.filter { it.group == g.code } }
+                        .plus("More" to list.filter { FoodGroup.from(it.group) == null })
+                        .filter { it.second.isNotEmpty() }
+            }
+            val listState = rememberLazyListState()
+            val scope = rememberCoroutineScope()
+            var menuOpen by remember { mutableStateOf(false) }
+            LaunchedEffect(query, filter, sort) { listState.scrollToItem(0) }
+            Box(Modifier.fillMaxSize()) {
+                LazyColumn(
+                    state = listState,
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 0.dp, bottom = contentPadding.calculateBottomPadding() + 88.dp),
+                ) {
+                    if (sections.isEmpty()) {
+                        items(list, key = { it.id }) { item ->
+                            FoodRow(item, qty[item.id] ?: 0, { onOpenItem(item.id) }, { vm.add(item.id) }, { vm.setQty(item.id, it) })
+                        }
+                    } else sections.forEach { (title, group) ->
+                        stickyHeader(key = "h-$title") {
+                            Row(Modifier.fillMaxWidth().background(Color.White).padding(top = 14.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold)
+                                Spacer(Modifier.width(8.dp))
+                                Text("${group.size}", style = MaterialTheme.typography.titleSmall, color = Muted)
+                            }
+                        }
+                        items(group, key = { it.id }) { item ->
+                            FoodRow(item, qty[item.id] ?: 0, { onOpenItem(item.id) }, { vm.add(item.id) }, { vm.setQty(item.id, it) })
+                        }
+                    }
+                }
+                if (sections.size > 1) Box(Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = contentPadding.calculateBottomPadding() + 16.dp)) {
+                    Surface(
+                        onClick = { menuOpen = true }, color = Ink, contentColor = Color.White, shape = RoundedCornerShape(50),
+                        shadowElevation = 6.dp,
+                    ) {
+                        Row(Modifier.padding(horizontal = 18.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Outlined.MenuBook, null, Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("MENU", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.ExtraBold, letterSpacing = 0.08.em)
+                        }
+                    }
+                    DropdownMenu(menuOpen, { menuOpen = false }, containerColor = Ink, shape = RoundedCornerShape(16.dp)) {
+                        var index = 0
+                        sections.forEach { (title, group) ->
+                            val target = index
+                            index += 1 + group.size
+                            DropdownMenuItem(
+                                text = {
+                                    Row(Modifier.widthIn(min = 220.dp)) {
+                                        Text(title, color = Color.White, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                                        Text("${group.size}", color = Color.White.copy(alpha = .7f))
+                                    }
+                                },
+                                onClick = { menuOpen = false; scope.launch { listState.animateScrollToItem(target) } },
+                            )
+                        }
+                    }
                 }
             }
         }
     }
+    if (filtersOpen) FiltersSheet(vm, list.size, onDismiss = { filtersOpen = false })
 }
 
 @Composable
@@ -226,4 +320,72 @@ fun FavouritesScreen(vm: MenuViewModel, onOpenItem: (String) -> Unit, onBrowse: 
             }
         }
     }
+}
+
+/** Swiggy-style "Filters" bottom sheet. Choices apply straight away; the button shows how many dishes match. */
+@Composable
+private fun FiltersSheet(vm: MenuViewModel, matching: Int, onDismiss: () -> Unit) {
+    val sort by vm.sort.collectAsState()
+    val filter by vm.filter.collectAsState()
+    val extras by vm.extras.collectAsState()
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Color.White, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).navigationBarsPadding()) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Filter and sort", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold, modifier = Modifier.weight(1f))
+                TextButton(onClick = { vm.sort.value = MenuSort.RECOMMENDED; vm.extras.value = MenuExtras(); if (filter == MenuFilter.VEG || filter == MenuFilter.NON_VEG) vm.filter.value = MenuFilter.ALL }) {
+                    Text("Clear all", color = NonVegRed)
+                }
+            }
+            val heading: @Composable (String) -> Unit = { Text(it, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 18.dp, bottom = 8.dp)) }
+            heading("Sort by")
+            MenuSort.entries.forEach { s ->
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickableNoRipple { vm.sort.value = s }.padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                    RadioButton(selected = sort == s, onClick = { vm.sort.value = s })
+                    Text(s.label, style = MaterialTheme.typography.bodyLarge)
+                }
+            }
+            heading("Food type")
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(MenuFilter.ALL to "Veg & Non-veg", MenuFilter.VEG to "Pure Veg", MenuFilter.NON_VEG to "Non-Veg").forEach { (f, label) ->
+                    val selected = filter == f || (f == MenuFilter.ALL && filter != MenuFilter.VEG && filter != MenuFilter.NON_VEG)
+                    SheetChip(label, selected, dot = when (f) { MenuFilter.VEG -> true; MenuFilter.NON_VEG -> false; else -> null }) { vm.filter.value = f }
+                }
+            }
+            heading("Price")
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                PriceBand.entries.forEach { b -> SheetChip(b.label, extras.price == b) { vm.extras.value = extras.copy(price = b) } }
+            }
+            heading("Show only")
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Bestsellers", style = MaterialTheme.typography.bodyLarge)
+                    Text("Popular dishes and chef's favourites", style = MaterialTheme.typography.bodySmall, color = Muted)
+                }
+                Switch(extras.bestseller, { vm.extras.value = extras.copy(bestseller = it) })
+            }
+            Spacer(Modifier.height(8.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Available now", style = MaterialTheme.typography.bodyLarge)
+                    Text("Hide dishes that are sold out", style = MaterialTheme.typography.bodySmall, color = Muted)
+                }
+                Switch(extras.inStockOnly, { vm.extras.value = extras.copy(inStockOnly = it) })
+            }
+            Spacer(Modifier.height(20.dp))
+            PrimaryButton(if (matching == 0) "No dishes match" else "Show $matching dish${if (matching == 1) "" else "es"}", onClick = onDismiss, enabled = matching > 0)
+            Spacer(Modifier.height(16.dp))
+        }
+    }
+}
+
+@Composable
+private fun SheetChip(label: String, selected: Boolean, dot: Boolean? = null, onClick: () -> Unit) {
+    FilterChip(
+        selected = selected, onClick = onClick, label = { Text(label) },
+        leadingIcon = dot?.let { { VegMark(it, 13.dp) } },
+        shape = RoundedCornerShape(10.dp),
+        colors = FilterChipDefaults.filterChipColors(containerColor = Color.White, labelColor = Ink, selectedContainerColor = GreenTint, selectedLabelColor = Forest),
+        border = FilterChipDefaults.filterChipBorder(enabled = true, selected = selected, borderColor = Hairline, selectedBorderColor = Forest, selectedBorderWidth = 1.dp),
+        modifier = Modifier.height(38.dp),
+    )
 }

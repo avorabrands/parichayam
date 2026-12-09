@@ -34,6 +34,17 @@ enum class MenuFilter(val label: String) {
 
 enum class MenuSort(val label: String) { RECOMMENDED("Recommended"), PRICE_LOW("Price: low to high"), PRICE_HIGH("Price: high to low"), NAME("Name A–Z") }
 
+enum class PriceBand(val label: String, val min: Int, val max: Int) {
+    ANY("Any price", 0, Int.MAX_VALUE), UNDER_100("Under ₹100", 0, 99), FROM_100_TO_150("₹100 – ₹150", 100, 150), ABOVE_150("Above ₹150", 151, Int.MAX_VALUE);
+    fun matches(price: Int) = price in min..max
+}
+
+/** Extra menu filters from the Filters sheet (on top of the category chip and sort). */
+data class MenuExtras(val bestseller: Boolean = false, val price: PriceBand = PriceBand.ANY, val inStockOnly: Boolean = false) {
+    val count: Int get() = listOf(bestseller, price != PriceBand.ANY, inStockOnly).count { it }
+    fun matches(item: MenuItem) = (!bestseller || item.popular || item.chefFavourite) && price.matches(item.price) && (!inStockOnly || item.available)
+}
+
 data class MenuItem(
     val id: String,
     val name: String,
@@ -201,7 +212,7 @@ data class DeliverySettings(
 
 data class Banner(val title: String, val subtitle: String, val image: String, val action: String = "")
 
-data class UserProfile(val uid: String, val name: String, val phone: String, val email: String, val role: String?, val createdAt: Long)
+data class UserProfile(val uid: String, val name: String, val phone: String, val email: String, val role: String?, val createdAt: Long, val photoUrl: String = "")
 
 enum class BookingType(val label: String, val maxGuests: Int) {
     TABLE("Table reservation", 50),

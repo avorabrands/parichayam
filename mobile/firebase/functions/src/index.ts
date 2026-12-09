@@ -10,6 +10,7 @@ import { initializeApp } from 'firebase-admin/app';
 import { getFirestore, FieldValue, Timestamp, DocumentData, DocumentReference } from 'firebase-admin/firestore';
 import { getMessaging } from 'firebase-admin/messaging';
 import { getAuth } from 'firebase-admin/auth';
+import { getStorage } from 'firebase-admin/storage';
 import { setGlobalOptions, logger } from 'firebase-functions/v2';
 import { onCall, onRequest, HttpsError, CallableRequest } from 'firebase-functions/v2/https';
 import { onDocumentCreated, onDocumentWritten } from 'firebase-functions/v2/firestore';
@@ -356,6 +357,7 @@ export const deleteAccount = onCall(async (req) => wrap(async () => {
   const reviews = await db.collection('reviews').where('userId', '==', uid).get();
   for (const r of reviews.docs) writer.update(r.ref, { userId: `deleted:${r.id}` });
   await writer.close();
+  await getStorage().bucket().deleteFiles({ prefix: `avatars/${uid}/` }).catch((e) => logger.warn('Avatar cleanup failed', { uid, e: String(e) }));
   await getAuth().deleteUser(uid);
   logger.info('Account deleted', { uid });
   return { ok: true };

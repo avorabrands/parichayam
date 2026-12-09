@@ -36,15 +36,16 @@ service cloud.firestore {
     match /users/{uid} {
       allow read: if isOwner(uid) || isStaff();
       allow create: if isOwner(uid)
-        && onlyKeys(['name', 'email', 'phone', 'createdAt', 'updatedAt', 'fcmTokens'])
+        && onlyKeys(['name', 'email', 'phone', 'createdAt', 'updatedAt', 'fcmTokens', 'photoUrl'])
         && (!('name' in request.resource.data) || str(request.resource.data.name, 60))
         && (!('email' in request.resource.data) || str(request.resource.data.email, 120))
         && (!('phone' in request.resource.data) || request.resource.data.phone == request.auth.token.phone_number);
       allow update: if isOwner(uid)
-        && changedOnly(['name', 'email', 'updatedAt', 'fcmTokens', 'phone', 'createdAt'])
+        && changedOnly(['name', 'email', 'updatedAt', 'fcmTokens', 'phone', 'createdAt', 'photoUrl'])
         && (!('createdAt' in resource.data) || request.resource.data.createdAt == resource.data.createdAt)
         && (!('name' in request.resource.data) || str(request.resource.data.name, 60))
         && (!('email' in request.resource.data) || str(request.resource.data.email, 120))
+        && (!('photoUrl' in request.resource.data) || str(request.resource.data.photoUrl, 600))
         && (!('phone' in request.resource.data) || request.resource.data.phone == request.auth.token.phone_number
             || request.resource.data.phone == resource.data.get('phone', null))
         && (!('fcmTokens' in request.resource.data) || (request.resource.data.fcmTokens is list && request.resource.data.fcmTokens.size() <= 10));

@@ -8,6 +8,14 @@ service firebase.storage {
                    && request.resource.size < 5 * 1024 * 1024
                    && request.resource.contentType.matches('image/.*');
     }
+    // Profile photos: the owner uploads/deletes their own (max 2 MB image); staff can view them.
+    match /avatars/{uid}/{file} {
+      allow read: if request.auth != null && (request.auth.uid == uid || request.auth.token.role in ['admin', 'staff']);
+      allow create, update: if request.auth != null && request.auth.uid == uid
+                   && request.resource.size < 2 * 1024 * 1024
+                   && request.resource.contentType.matches('image/.*');
+      allow delete: if request.auth != null && request.auth.uid == uid;
+    }
     match /{all=**} { allow read, write: if false; }
   }
 }

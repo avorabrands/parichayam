@@ -68,11 +68,7 @@ fun ProfileScreen(
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).verticalScroll(rememberScrollState()).padding(bottom = contentPadding.calculateBottomPadding())) {
         Box(Modifier.fillMaxWidth().background(Color.White).statusBarsPadding().padding(horizontal = 16.dp, vertical = 18.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Surface(shape = RoundedCornerShape(50), color = GreenTint, modifier = Modifier.size(60.dp)) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Text(profile?.name?.firstOrNull()?.uppercase() ?: "P", style = MaterialTheme.typography.headlineMedium, color = Forest)
-                    }
-                }
+                ProfileAvatar(profile, 60.dp, Modifier.clip(RoundedCornerShape(50)).clickableNoRipple { if (user != null) onEditProfile() })
                 Spacer(Modifier.width(16.dp))
                 Column(Modifier.weight(1f)) {
                     if (user == null) {
@@ -101,7 +97,7 @@ fun ProfileScreen(
         val section: @Composable (String) -> Unit = { Text(it, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.secondary, modifier = Modifier.padding(start = 20.dp, top = 20.dp, bottom = 4.dp)) }
         if (user != null) {
             section("Account")
-            ListRow(Icons.Outlined.Person, "My profile", profile?.email?.ifBlank { null }, onEditProfile)
+            ListRow(Icons.Outlined.Person, "My profile", "Photo, name, email and addresses", onEditProfile)
             ListRow(Icons.Outlined.Receipt, "My orders", null, { onNavigate("orders") })
             ListRow(Icons.Outlined.Home, "Saved addresses", null, { onNavigate("addresses") })
             ListRow(Icons.Outlined.FavoriteBorder, "Favourite foods", null, { onNavigate("favourites") })
@@ -148,6 +144,127 @@ fun ProfileScreen(
         },
         dismissButton = { TextButton(enabled = !deleting, onClick = { confirmDelete = false; deleteError = null }) { Text("Cancel") } },
     )
+}
+
+/** Round profile photo, or the first letter of the name when there is no photo. */
+@Composable
+fun ProfileAvatar(profile: UserProfile?, size: androidx.compose.ui.unit.Dp, modifier: Modifier = Modifier) {
+    Surface(shape = RoundedCornerShape(50), color = GreenTint, modifier = modifier.size(size)) {
+        if (!profile?.photoUrl.isNullOrBlank()) FoodImage(profile!!.photoUrl, "Profile photo", Modifier.fillMaxSize())
+        else Box(contentAlignment = Alignment.Center) {
+            Text(profile?.name?.firstOrNull()?.uppercase() ?: "P", style = if (size > 80.dp) MaterialTheme.typography.displaySmall else MaterialTheme.typography.headlineMedium, color = Forest)
+        }
+    }
+}
+
+/** "My profile": photo, name, email, phone and saved addresses in one place, with a back arrow. */
+@Composable
+fun MyProfileScreen(
+    profile: UserProfile?,
+    phone: String,
+    addresses: List<Address>,
+    onSave: suspend (String, String) -> String?,
+    onUploadPhoto: suspend (android.net.Uri) -> String?,
+    onRemovePhoto: suspend () -> String?,
+    onEditAddress: (String?) -> Unit,
+    onBack: () -> Unit,
+) {
+    var name by remember(profile?.name) { mutableStateOf(profile?.name.orEmpty()) }
+    var email by remember(profile?.email) { mutableStateOf(profile?.email.orEmpty()) }
+    var saving by remember { mutableStateOf(false) }
+    var uploading by remember { mutableStateOf(false) }
+    var photoMenu by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf<String?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    val emailOk = email.isBlank() || android.util.Patterns.EMAIL_ADDRESS.matcher(email.trim()).matches()
+    val changed = name.trim() != profile?.name.orEmpty() || email.trim() != profile?.email.orEmpty()
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) scope.launch {
+            uploading = true; error = onUploadPhoto(uri); uploading = false
+            if (error == null) message = "Photo updated"
+        }
+    }
+    fun pick() = picker.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+
+    Scaffold(topBar = { BackTopBar("My profile", onBack) }) { pad ->
+        Column(Modifier.padding(pad).fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
+            Spacer(Modifier.height(8.dp))
+            Box(Modifier.align(Alignment.CenterHorizontally)) {
+                ProfileAvatar(profile, 112.dp, Modifier.clip(RoundedCornerShape(50)).clickableNoRipple { if (!uploading) { if (profile?.photoUrl.isNullOrBlank()) pick() else photoMenu = true } })
+                if (uploading) Box(Modifier.size(112.dp).clip(RoundedCornerShape(50)).background(Color.Black.copy(alpha = .35f)), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(color = Color.White, strokeWidth = 3.dp)
+                }
+                Surface(
+                    onClick = { if (!uploading) { if (profile?.photoUrl.isNullOrBlank()) pick() else photoMenu = true } },
+                    shape = RoundedCornerShape(50), color = Forest, contentColor = Color.White, shadowElevation = 3.dp,
+                    border = androidx.compose.foundation.BorderStroke(2.dp, Color.White),
+                    modifier = Modifier.align(Alignment.BottomEnd).size(36.dp),
+                ) { Box(contentAlignment = Alignment.Center) { Icon(Icons.Outlined.PhotoCamera, "Change photo", Modifier.size(18.dp)) } }
+                DropdownMenu(photoMenu, { photoMenu = false }) {
+                    DropdownMenuItem(text = { Text("Choose new photo") }, leadingIcon = { Icon(Icons.Outlined.PhotoLibrary, null) }, onClick = { photoMenu = false; pick() })
+                    DropdownMenuItem(text = { Text("Remove photo") }, leadingIcon = { Icon(Icons.Outlined.Delete, null) }, onClick = {
+                        photoMenu = false
+                        scope.launch { uploading = true; error = onRemovePhoto(); uploading = false }
+                    })
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+            Text(if (profile?.photoUrl.isNullOrBlank()) "Add a photo" else "Change photo", color = Forest, style = MaterialTheme.typography.labelLarge,
+                modifier = Modifier.align(Alignment.CenterHorizontally).clickableNoRipple { if (!uploading) { if (profile?.photoUrl.isNullOrBlank()) pick() else photoMenu = true } }.padding(6.dp))
+
+            Spacer(Modifier.height(16.dp))
+            OutlinedTextField(name, { name = it.take(60) }, label = { Text("Full name") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                leadingIcon = { Icon(Icons.Outlined.Person, null) })
+            Spacer(Modifier.height(12.dp))
+            OutlinedTextField(phone, {}, label = { Text("Mobile number") }, singleLine = true, readOnly = true, enabled = false, modifier = Modifier.fillMaxWidth(),
+                leadingIcon = { Icon(Icons.Outlined.Call, null) }, trailingIcon = { Icon(Icons.Outlined.Lock, "Can't be changed", Modifier.size(18.dp)) },
+                supportingText = { Text("This is the number you log in with") })
+            Spacer(Modifier.height(4.dp))
+            OutlinedTextField(email, { email = it.take(80) }, label = { Text("Email (optional)") }, singleLine = true, isError = !emailOk, modifier = Modifier.fillMaxWidth(),
+                leadingIcon = { Icon(Icons.Outlined.Email, null) },
+                supportingText = { Text(if (emailOk) "For order receipts from the payment gateway" else "Enter a valid email or leave it empty") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email))
+            error?.let { Spacer(Modifier.height(8.dp)); ErrorBanner(it) }
+            message?.let { Spacer(Modifier.height(8.dp)); InfoBanner(it) }
+            Spacer(Modifier.height(12.dp))
+            PrimaryButton("Save changes", enabled = changed && name.trim().length >= 2 && emailOk, loading = saving, onClick = {
+                scope.launch { saving = true; message = null; error = onSave(name, email); saving = false; if (error == null) message = "Profile saved" }
+            })
+
+            Spacer(Modifier.height(28.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Saved addresses", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                TextButton(onClick = { onEditAddress(null) }) { Icon(Icons.Outlined.Add, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("Add new") }
+            }
+            if (addresses.isEmpty()) {
+                OutlinedCard(onClick = { onEditAddress(null) }, modifier = Modifier.fillMaxWidth().padding(top = 4.dp)) {
+                    Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Outlined.AddLocationAlt, null, tint = Forest); Spacer(Modifier.width(12.dp))
+                        Column {
+                            Text("Add your first address", style = MaterialTheme.typography.titleSmall)
+                            Text("Hostel, PG, home or work, for faster checkout", style = MaterialTheme.typography.bodySmall, color = Muted)
+                        }
+                    }
+                }
+            } else addresses.forEach { a ->
+                Card(onClick = { onEditAddress(a.id) }, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest),
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                    Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(when (a.label.lowercase()) { "home" -> Icons.Outlined.Home; "work" -> Icons.Outlined.Work; else -> Icons.Outlined.LocationOn }, null, tint = Forest)
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(a.label, style = MaterialTheme.typography.titleSmall)
+                            Text(a.oneLine, style = MaterialTheme.typography.bodySmall, color = Muted, maxLines = 2)
+                            if (!a.hasLocation) Text("Location not set", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                        }
+                        Icon(Icons.Outlined.Edit, "Edit address", tint = Muted, modifier = Modifier.size(20.dp))
+                    }
+                }
+            }
+            Spacer(Modifier.height(32.dp))
+        }
+    }
 }
 
 @Composable

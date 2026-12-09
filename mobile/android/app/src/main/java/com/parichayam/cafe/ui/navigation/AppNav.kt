@@ -186,7 +186,7 @@ fun AppRoot(container: AppContainer, pendingIntent: MutableStateFlow<Intent?>) {
                         FavouritesScreen(menuVm, onOpenItem = { nav.navigate("item/$it") }, onBrowse = { nav.goTab("explore") }, contentPadding = tabPadding)
                     }
                     composable("profile") {
-                        ProfileScreen(user, profile, onLogin = { nav.navigate("login") }, onEditProfile = { nav.navigate("register") },
+                        ProfileScreen(user, profile, onLogin = { nav.navigate("login") }, onEditProfile = { nav.navigate("my_profile") },
                             onNavigate = { r -> when (r) { "orders", "favourites" -> nav.goTab(r); else -> nav.navigate(r) } },
                             onLogout = { authVm.signOut(); nav.goTab("home") },
                             onDeleteAccount = { authVm.deleteAccount().also { if (it == null) nav.goTab("home") } },
@@ -215,6 +215,15 @@ fun AppRoot(container: AppContainer, pendingIntent: MutableStateFlow<Intent?>) {
                     }
 
                     // ---- Account
+                    composable("my_profile") {
+                        val ctx = androidx.compose.ui.platform.LocalContext.current
+                        MyProfileScreen(profile, user?.phone.orEmpty(), addresses,
+                            onSave = { n, e -> authVm.saveProfile(n, e) },
+                            onUploadPhoto = { authVm.uploadPhoto(ctx, it) },
+                            onRemovePhoto = { authVm.removePhoto() },
+                            onEditAddress = { id -> nav.navigate("address" + (id?.let { "?id=$it" } ?: "")) },
+                            onBack = { nav.popBackStack() })
+                    }
                     composable("addresses") { AddressesScreen(profileVm, onBack = { nav.popBackStack() }, onEdit = { id -> nav.navigate("address" + (id?.let { "?id=$it" } ?: "")) }) }
                     composable("address?id={id}", arguments = listOf(navArgument("id") { type = NavType.StringType; nullable = true; defaultValue = null })) { e ->
                         AddressEditScreen(profileVm, e.arguments?.getString("id"), defaultName = profile?.name.orEmpty(),
