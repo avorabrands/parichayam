@@ -66,28 +66,28 @@ fun ProfileScreen(
     var deleteError by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).verticalScroll(rememberScrollState()).padding(bottom = contentPadding.calculateBottomPadding())) {
-        Box(Modifier.fillMaxWidth().background(Forest).statusBarsPadding().padding(20.dp)) {
+        Box(Modifier.fillMaxWidth().background(Color.White).statusBarsPadding().padding(horizontal = 16.dp, vertical = 18.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Surface(shape = RoundedCornerShape(50), color = Gold, modifier = Modifier.size(60.dp)) {
+                Surface(shape = RoundedCornerShape(50), color = GreenTint, modifier = Modifier.size(60.dp)) {
                     Box(contentAlignment = Alignment.Center) {
-                        Text(profile?.name?.firstOrNull()?.uppercase() ?: "P", style = MaterialTheme.typography.headlineMedium, color = ForestDark)
+                        Text(profile?.name?.firstOrNull()?.uppercase() ?: "P", style = MaterialTheme.typography.headlineMedium, color = Forest)
                     }
                 }
                 Spacer(Modifier.width(16.dp))
                 Column(Modifier.weight(1f)) {
                     if (user == null) {
-                        Text("Hello, guest", style = MaterialTheme.typography.titleLarge, color = Color.White)
-                        Text("Log in to order and track", style = MaterialTheme.typography.bodySmall, color = GoldLight)
+                        Text("Hello, guest", style = MaterialTheme.typography.headlineSmall)
+                        Text("Log in to order and track", style = MaterialTheme.typography.bodySmall, color = Muted)
                     } else {
-                        Text(profile?.name?.ifBlank { null } ?: "Your profile", style = MaterialTheme.typography.titleLarge, color = Color.White)
-                        Text(user.phone ?: "", style = MaterialTheme.typography.bodyMedium, color = GoldLight)
+                        Text(profile?.name?.ifBlank { null } ?: "Your profile", style = MaterialTheme.typography.headlineSmall)
+                        Text(user.phone ?: "", style = MaterialTheme.typography.bodyMedium, color = Muted)
                     }
                 }
-                if (user == null) GoldButton("Log in", onLogin) else IconButton(onClick = onEditProfile) { Icon(Icons.Outlined.Edit, "Edit profile", tint = Color.White) }
+                if (user == null) GoldButton("Log in", onLogin) else IconButton(onClick = onEditProfile) { Icon(Icons.Outlined.Edit, "Edit profile", tint = Forest) }
             }
         }
         if (user?.isStaff == true) {
-            Card(onClick = { onNavigate("admin") }, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer), modifier = Modifier.padding(16.dp).fillMaxWidth()) {
+            Card(onClick = { onNavigate("admin") }, colors = CardDefaults.cardColors(containerColor = GreenTint, contentColor = Forest), modifier = Modifier.padding(16.dp).fillMaxWidth()) {
                 Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Outlined.Dashboard, null); Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
@@ -381,7 +381,7 @@ fun AboutScreen(onBack: () -> Unit, onBook: () -> Unit) {
             AboutBrandHeader()
             FoodImage("file:///android_asset/brand/spread.png", "Restaurant spread", Modifier.fillMaxWidth().aspectRatio(4f / 3f))
             Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("The Taste of Parichayam", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.primary)
+                Text("The Taste of Parichayam", style = MaterialTheme.typography.headlineSmall)
                 Text(RestaurantInfo.INTRO, style = MaterialTheme.typography.bodyLarge)
                 Text(RestaurantInfo.ABOUT_1, style = MaterialTheme.typography.bodyLarge)
                 Text(RestaurantInfo.ABOUT_2, style = MaterialTheme.typography.bodyLarge)

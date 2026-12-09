@@ -1,5 +1,11 @@
 package com.parichayam.cafe.ui.navigation
 
+import androidx.compose.material3.NavigationBarItemDefaults
+
+import androidx.compose.material3.HorizontalDivider
+
+import androidx.compose.ui.graphics.Color
+
 import android.content.Intent
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
@@ -103,16 +109,24 @@ fun AppRoot(container: AppContainer, pendingIntent: MutableStateFlow<Intent?>) {
         Scaffold(
             contentWindowInsets = WindowInsets(0),
             bottomBar = {
-                if (showTabs) NavigationBar {
+                if (showTabs) Column {
+                    HorizontalDivider(color = com.parichayam.cafe.ui.theme.Hairline)
+                    NavigationBar(containerColor = Color.White, tonalElevation = 0.dp) {
                     TABS.forEach { t ->
                         val sel = baseRoute == t.route
                         NavigationBarItem(
                             selected = sel,
                             onClick = { if (!sel) nav.goTab(t.route) },
                             icon = { Icon(if (sel) t.selectedIcon else t.icon, null) },
-                            label = { Text(t.label) },
+                            label = { Text(t.label, fontWeight = if (sel) androidx.compose.ui.text.font.FontWeight.SemiBold else null) },
+                            colors = NavigationBarItemDefaults.colors(
+                                selectedIconColor = com.parichayam.cafe.ui.theme.Forest, selectedTextColor = com.parichayam.cafe.ui.theme.Forest,
+                                indicatorColor = com.parichayam.cafe.ui.theme.GreenTint,
+                                unselectedIconColor = com.parichayam.cafe.ui.theme.Muted, unselectedTextColor = com.parichayam.cafe.ui.theme.Muted,
+                            ),
                         )
                     }
+                }
                 }
             },
         ) { outer ->

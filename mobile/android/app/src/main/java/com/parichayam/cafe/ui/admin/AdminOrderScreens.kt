@@ -80,7 +80,7 @@ fun AdminDashboardScreen(vm: AdminViewModel, onBack: () -> Unit, onNavigate: (St
     val host = remember { SnackbarHostState() }
     AdminErrorSnackbar(vm, host)
     NewOrderAlert(orders)
-    Scaffold(topBar = { BackTopBar("Restaurant dashboard", onBack) }, snackbarHost = { SnackbarHost(host) }) { pad ->
+    Scaffold(containerColor = Canvas, topBar = { BackTopBar("Restaurant dashboard", onBack) }, snackbarHost = { SnackbarHost(host) }) { pad ->
         Column(Modifier.padding(pad).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (stats.pending > 0) Card(onClick = { onNavigate("admin/orders") }, colors = CardDefaults.cardColors(containerColor = Gold, contentColor = ForestDark)) {
                 Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -183,7 +183,7 @@ fun AdminOrdersScreen(vm: AdminViewModel, onBack: () -> Unit, onOpen: (String) -
         }
     }.let { if (tab == QueueTab.NEW || tab == QueueTab.ACTIVE) it.sortedBy { o -> o.createdAt } else it }
 
-    Scaffold(topBar = { BackTopBar("Orders", onBack) }, snackbarHost = { SnackbarHost(host) }) { pad ->
+    Scaffold(containerColor = Canvas, topBar = { BackTopBar("Orders", onBack) }, snackbarHost = { SnackbarHost(host) }) { pad ->
         Column(Modifier.padding(pad)) {
             PrimaryScrollableTabRow(selectedTabIndex = tab.ordinal, edgePadding = 12.dp) {
                 QueueTab.entries.forEach { t ->
@@ -260,7 +260,7 @@ fun AdminOrderDetailScreen(vm: AdminViewModel, orderId: String, onBack: () -> Un
     val host = remember { SnackbarHostState() }
     var cancelling by remember { mutableStateOf(false) }
     AdminErrorSnackbar(vm, host)
-    Scaffold(topBar = { BackTopBar(o?.let { "Order #${it.number}" } ?: "Order", onBack) }, snackbarHost = { SnackbarHost(host) }) { pad ->
+    Scaffold(containerColor = Canvas, topBar = { BackTopBar(o?.let { "Order #${it.number}" } ?: "Order", onBack) }, snackbarHost = { SnackbarHost(host) }) { pad ->
         if (o == null) { if (orders == null) LoadingBox(Modifier.padding(pad)) else EmptyState(Icons.Outlined.Receipt, "Order not found", "It may be older than this month.", Modifier.padding(pad)); return@Scaffold }
         Column(Modifier.padding(pad).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {

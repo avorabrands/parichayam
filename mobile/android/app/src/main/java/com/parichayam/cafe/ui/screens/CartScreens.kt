@@ -24,6 +24,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
@@ -47,7 +48,7 @@ import java.util.Calendar
 
 @Composable
 private fun BillCard(quote: Quote?, loading: Boolean, type: OrderType) {
-    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest)) {
+    Card(colors = CardDefaults.cardColors(containerColor = Color.White)) {
         Column(Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Bill details", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
@@ -81,6 +82,7 @@ fun CartScreen(vm: CartViewModel, onBack: () -> Unit, onBrowse: () -> Unit, onCh
     var editingNote by remember { mutableStateOf<String?>(null) }
 
     Scaffold(
+        containerColor = Canvas,
         topBar = { BackTopBar("Your cart", onBack) },
         bottomBar = {
             if (lines.isNotEmpty()) Surface(shadowElevation = 12.dp, color = MaterialTheme.colorScheme.surfaceContainerLowest) {
@@ -98,7 +100,7 @@ fun CartScreen(vm: CartViewModel, onBack: () -> Unit, onBrowse: () -> Unit, onCh
         LazyColumn(Modifier.padding(pad), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             items(lines, key = { it.line.itemId }) { l ->
                 val item = l.item
-                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest)) {
+                Card(colors = CardDefaults.cardColors(containerColor = Color.White)) {
                     Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                         FoodImage(item?.image ?: "", item?.name, Modifier.size(64.dp).clip(RoundedCornerShape(12.dp)))
                         Spacer(Modifier.width(12.dp))
@@ -126,7 +128,7 @@ fun CartScreen(vm: CartViewModel, onBack: () -> Unit, onBrowse: () -> Unit, onCh
                     placeholder = { Text("e.g. make it mild for kids") }, modifier = Modifier.fillMaxWidth(), minLines = 2)
             }
             item {
-                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest)) {
+                Card(colors = CardDefaults.cardColors(containerColor = Color.White)) {
                     Column(Modifier.padding(16.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Outlined.LocalOffer, null, tint = GoldDark); Spacer(Modifier.width(8.dp))
@@ -234,6 +236,7 @@ fun CheckoutScreen(
         (if (type == OrderType.DELIVERY) settings.deliveryEnabled else settings.takeawayEnabled)
 
     Scaffold(
+        containerColor = Canvas,
         topBar = { BackTopBar("Checkout", onBack) },
         bottomBar = {
             Surface(shadowElevation = 12.dp, color = MaterialTheme.colorScheme.surfaceContainerLowest) {
@@ -274,7 +277,7 @@ fun CheckoutScreen(
             }
 
             // Contact
-            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest)) {
+            Card(colors = CardDefaults.cardColors(containerColor = Color.White)) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("Your details", style = MaterialTheme.typography.titleMedium)
                     OutlinedTextField(name, { name = it.take(60) }, label = { Text("Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
@@ -284,7 +287,7 @@ fun CheckoutScreen(
             }
 
             if (type == OrderType.DELIVERY) {
-                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest)) {
+                Card(colors = CardDefaults.cardColors(containerColor = Color.White)) {
                     Column(Modifier.padding(16.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text("Deliver to", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
@@ -327,7 +330,7 @@ fun CheckoutScreen(
                     }
                 }
             } else {
-                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest)) {
+                Card(colors = CardDefaults.cardColors(containerColor = Color.White)) {
                     Column(Modifier.padding(16.dp)) {
                         Text("Pickup time", style = MaterialTheme.typography.titleMedium)
                         Text(RestaurantInfo.ADDRESS, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -342,7 +345,7 @@ fun CheckoutScreen(
             }
 
             // Payment
-            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest)) {
+            Card(colors = CardDefaults.cardColors(containerColor = Color.White)) {
                 Column(Modifier.padding(16.dp)) {
                     Text("Payment", style = MaterialTheme.typography.titleMedium)
                     if (methods.isEmpty()) Text("Ordering is paused right now. Please call the restaurant.", color = MaterialTheme.colorScheme.error)
@@ -363,7 +366,7 @@ fun CheckoutScreen(
             }
 
             // Items summary
-            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest)) {
+            Card(colors = CardDefaults.cardColors(containerColor = Color.White)) {
                 Column(Modifier.padding(16.dp)) {
                     Text("Order summary", style = MaterialTheme.typography.titleMedium)
                     Spacer(Modifier.height(6.dp))

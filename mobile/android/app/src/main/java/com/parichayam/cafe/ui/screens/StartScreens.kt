@@ -26,6 +26,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -50,11 +51,12 @@ fun SplashScreen(onDone: () -> Unit) {
         delay(650)
         onDone()
     }
+    LightStatusBarIcons()
     Box(Modifier.fillMaxSize().background(heroBrush), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.scale(scale.value)) {
             BrandLogo(104.dp, GoldLight)
             Spacer(Modifier.height(22.dp))
-            Text("PARICHAYAM", style = MaterialTheme.typography.displaySmall, color = Color.White, letterSpacing = 3.sp)
+            Text("PARICHAYAM", style = MaterialTheme.typography.displaySmall, fontFamily = Cinzel, fontWeight = FontWeight.Bold, color = Color.White, letterSpacing = 3.sp)
             Text("CAFE & RESTAURANT", style = MaterialTheme.typography.labelLarge, color = Gold, letterSpacing = 4.sp, modifier = Modifier.alpha(alpha.value))
             Spacer(Modifier.height(18.dp))
             Text("Taste Tradition. Feel at Home.", style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = .8f), modifier = Modifier.alpha(alpha.value))
@@ -82,7 +84,7 @@ fun OnboardingScreen(onFinish: () -> Unit) {
             Column(Modifier.fillMaxSize().padding(horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 FoodImage(s.image, null, Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(28.dp)))
                 Spacer(Modifier.height(28.dp))
-                Text(s.title, style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.primary, textAlign = TextAlign.Center)
+                Text(s.title, style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center)
                 Spacer(Modifier.height(10.dp))
                 Text(s.text, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
                 Spacer(Modifier.height(12.dp))
@@ -119,6 +121,7 @@ fun LoginScreen(vm: AuthViewModel, onBack: () -> Unit, onLoggedIn: (needsProfile
     DisposableEffect(Unit) { onDispose { } }
 
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).verticalScroll(rememberScrollState()).imePadding()) {
+        LightStatusBarIcons()
         Box(Modifier.fillMaxWidth().background(heroBrush).statusBarsPadding().padding(24.dp)) {
             Column {
                 TextButton(onClick = onBack, colors = ButtonDefaults.textButtonColors(contentColor = GoldLight)) { Text("Continue as guest") }
@@ -184,7 +187,7 @@ fun RegisterScreen(vm: AuthViewModel, onDone: () -> Unit) {
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).systemBarsPadding().imePadding().verticalScroll(rememberScrollState()).padding(24.dp)) {
         BrandLogo(56.dp)
         Spacer(Modifier.height(20.dp))
-        Text(if (profile?.name.isNullOrBlank()) "Tell us your name" else "Edit profile", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.primary)
+        Text(if (profile?.name.isNullOrBlank()) "Tell us your name" else "Edit profile", style = MaterialTheme.typography.headlineMedium)
         Text("So the restaurant knows who the order is for.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.height(24.dp))
         OutlinedTextField(name, { name = it.take(60) }, label = { Text("Full name") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
@@ -206,7 +209,7 @@ fun AboutBrandHeader(modifier: Modifier = Modifier) {
     Column(modifier.fillMaxWidth().background(heroBrush).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         BrandLogo(72.dp, GoldLight)
         Spacer(Modifier.height(12.dp))
-        Text("PARICHAYAM", style = MaterialTheme.typography.headlineMedium, color = Color.White)
+        Text("PARICHAYAM", style = MaterialTheme.typography.headlineMedium, fontFamily = Cinzel, fontWeight = FontWeight.Bold, color = Color.White)
         Text("CAFE & RESTAURANT", style = MaterialTheme.typography.labelMedium, color = Gold, letterSpacing = 3.sp)
         Spacer(Modifier.height(8.dp))
         Text(RestaurantInfo.TAGLINE, style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = .8f), textAlign = TextAlign.Center)

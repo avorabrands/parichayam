@@ -41,9 +41,9 @@ fun statusColor(s: OrderStatus): Color = when (s) {
 @Composable
 fun OrdersScreen(vm: OrdersViewModel, loggedIn: Boolean, onLogin: () -> Unit, onOpen: (String) -> Unit, onReorder: (Order) -> Unit, onBookings: () -> Unit, onBrowse: () -> Unit, contentPadding: PaddingValues) {
     val orders by vm.orders.collectAsState()
-    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding()) {
+    Column(Modifier.fillMaxSize().background(Canvas).statusBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("My orders", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f))
+            Text("My orders", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.weight(1f))
             if (loggedIn) TextButton(onClick = onBookings) { Text("My bookings") }
         }
         when {
@@ -52,7 +52,7 @@ fun OrdersScreen(vm: OrdersViewModel, loggedIn: Boolean, onLogin: () -> Unit, on
             orders!!.isEmpty() -> EmptyState(Icons.Outlined.Receipt, "No orders yet", "Your orders and their live status will appear here.", action = "Order now", onAction = onBrowse)
             else -> LazyColumn(contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = contentPadding.calculateBottomPadding() + 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 items(orders!!, key = { it.id }) { o ->
-                    Card(onClick = { onOpen(o.id) }, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest)) {
+                    Card(onClick = { onOpen(o.id) }, colors = CardDefaults.cardColors(containerColor = Color.White)) {
                         Column(Modifier.padding(16.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text("#${o.number}", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
@@ -94,7 +94,7 @@ fun TrackingScreen(
     var showRate by remember { mutableStateOf(false) }
     LaunchedEffect(initialMessage) { initialMessage?.let { snackbar.showSnackbar(it) } }
 
-    Scaffold(topBar = { BackTopBar(order?.let { "Order #${it.number}" } ?: "Order", onBack) }, snackbarHost = { SnackbarHost(snackbar) }) { pad ->
+    Scaffold(containerColor = Canvas, topBar = { BackTopBar(order?.let { "Order #${it.number}" } ?: "Order", onBack) }, snackbarHost = { SnackbarHost(snackbar) }) { pad ->
         val o = order
         if (o == null) { LoadingBox(Modifier.padding(pad)); return@Scaffold }
         Column(Modifier.padding(pad).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -135,7 +135,7 @@ fun TrackingScreen(
             }
 
             // Timeline
-            if (o.status != OrderStatus.AWAITING_PAYMENT) Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest)) {
+            if (o.status != OrderStatus.AWAITING_PAYMENT) Card(colors = CardDefaults.cardColors(containerColor = Color.White)) {
                 Column(Modifier.padding(16.dp)) {
                     Text("Status", style = MaterialTheme.typography.titleMedium)
                     Spacer(Modifier.height(10.dp))
@@ -161,7 +161,7 @@ fun TrackingScreen(
             }
 
             // Details
-            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest)) {
+            Card(colors = CardDefaults.cardColors(containerColor = Color.White)) {
                 Column(Modifier.padding(16.dp)) {
                     Text("Items", style = MaterialTheme.typography.titleMedium)
                     Spacer(Modifier.height(6.dp))
@@ -186,7 +186,7 @@ fun TrackingScreen(
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
-            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest)) {
+            Card(colors = CardDefaults.cardColors(containerColor = Color.White)) {
                 Column(Modifier.padding(16.dp)) {
                     if (o.type == OrderType.DELIVERY && o.address != null) {
                         Text("Delivery address", style = MaterialTheme.typography.titleMedium)

@@ -14,6 +14,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.outlined.ErrorOutline
@@ -23,6 +24,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
@@ -38,11 +40,13 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.parichayam.cafe.R
 import com.parichayam.cafe.data.model.MenuItem
 import com.parichayam.cafe.ui.theme.*
+import com.parichayam.cafe.util.findActivity
 import com.parichayam.cafe.util.rupees
 
 @Composable
@@ -71,131 +75,139 @@ fun VegMark(veg: Boolean, size: Dp = 16.dp) {
 
 @Composable
 fun PopularBadge() {
-    Surface(color = Color(0xFFFDF3D6), contentColor = GoldDark, shape = CircleShape) {
-        Text("🔥 Popular", style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp))
+    Surface(color = Color(0xFFFFF4E0), contentColor = Color(0xFFA35A00), shape = RoundedCornerShape(6.dp)) {
+        Text("Popular", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp))
     }
 }
 
 @Composable
 fun OfferBox(text: String, modifier: Modifier = Modifier) {
     if (text.isBlank()) return
-    Surface(
-        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f),
-        border = BorderStroke(1.dp, Gold.copy(alpha = 0.7f)),
-        shape = RoundedCornerShape(10.dp),
-        modifier = modifier,
-    ) {
-        Text("🎁 $text", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSecondaryContainer,
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
+    Surface(color = GreenTint, contentColor = Forest, shape = RoundedCornerShape(8.dp), modifier = modifier) {
+        Text(text, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp))
     }
 }
 
+/** White stepper with a green outline: "−  2  +". */
 @Composable
 fun QuantityStepper(qty: Int, onChange: (Int) -> Unit, modifier: Modifier = Modifier, compact: Boolean = false) {
-    val h = if (compact) 38.dp else 46.dp
-    Surface(color = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary, shape = CircleShape, modifier = modifier.height(h)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = { onChange(qty - 1) }, modifier = Modifier.size(h)) { Icon(Icons.Filled.Remove, "Decrease quantity") }
-            Text("$qty", style = MaterialTheme.typography.titleMedium, modifier = Modifier.widthIn(min = 22.dp), textAlign = TextAlign.Center)
-            IconButton(onClick = { onChange(qty + 1) }, enabled = qty < 50, modifier = Modifier.size(h)) { Icon(Icons.Filled.Add, "Increase quantity") }
+    val h = if (compact) 38.dp else 48.dp
+    Surface(
+        color = GreenTint, contentColor = Forest, shape = RoundedCornerShape(10.dp),
+        border = BorderStroke(1.dp, Forest.copy(alpha = .35f)), modifier = modifier.height(h),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+            IconButton(onClick = { onChange(qty - 1) }, modifier = Modifier.size(h)) { Icon(Icons.Filled.Remove, "Decrease quantity", Modifier.size(18.dp)) }
+            Text("$qty", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
+                modifier = Modifier.widthIn(min = 20.dp).weight(1f, fill = false), textAlign = TextAlign.Center)
+            IconButton(onClick = { onChange(qty + 1) }, enabled = qty < 50, modifier = Modifier.size(h)) { Icon(Icons.Filled.Add, "Increase quantity", Modifier.size(18.dp)) }
         }
     }
 }
 
-/** Add button that turns into a stepper once the item is in the cart. */
+/** "ADD" button that becomes a stepper once the item is in the cart. */
 @Composable
 fun AddToCartControl(item: MenuItem, qty: Int, onAdd: () -> Unit, onQty: (Int) -> Unit, compact: Boolean = true) {
-    when {
-        !item.available -> Text("Unavailable", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.error)
-        qty > 0 -> QuantityStepper(qty, onQty, compact = compact)
-        else -> OutlinedButton(
-            onClick = onAdd,
-            border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary),
-            contentPadding = PaddingValues(horizontal = 18.dp),
-            modifier = Modifier.height(if (compact) 38.dp else 46.dp),
-        ) { Icon(Icons.Filled.Add, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("Add") }
+    val h = if (compact) 38.dp else 48.dp
+    Box(Modifier.width(112.dp).height(h), contentAlignment = Alignment.Center) {
+        when {
+            !item.available -> Surface(color = Color.White, shape = RoundedCornerShape(10.dp), border = BorderStroke(1.dp, Hairline), shadowElevation = 2.dp,
+                modifier = Modifier.fillMaxSize()) {
+                Box(contentAlignment = Alignment.Center) { Text("Sold out", style = MaterialTheme.typography.labelMedium, color = Muted) }
+            }
+            qty > 0 -> QuantityStepper(qty, onQty, compact = compact, modifier = Modifier.fillMaxWidth().shadow(2.dp, RoundedCornerShape(10.dp)))
+            else -> Surface(
+                onClick = onAdd, color = Color.White, contentColor = Forest, shape = RoundedCornerShape(10.dp),
+                border = BorderStroke(1.dp, Forest.copy(alpha = .35f)), shadowElevation = 2.dp,
+                modifier = Modifier.fillMaxSize().semantics { contentDescription = "Add ${item.name} to cart" },
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Text("ADD", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold, letterSpacing = 0.06.em)
+                    Icon(Icons.Filled.Add, null, Modifier.align(Alignment.TopEnd).padding(top = 3.dp, end = 5.dp).size(13.dp))
+                }
+            }
+        }
     }
 }
 
 @Composable
 fun PriceText(value: Int, modifier: Modifier = Modifier, big: Boolean = false) {
-    Text(rupees(value), modifier = modifier, fontWeight = FontWeight.Bold, maxLines = 1,
+    Text(rupees(value), modifier = modifier, fontWeight = FontWeight.SemiBold, maxLines = 1,
         style = if (big) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium,
-        color = MaterialTheme.colorScheme.primary)
+        color = MaterialTheme.colorScheme.onSurface)
 }
 
-/** Horizontal list card used in Explore, search, favourites. */
+/** Menu row: details on the left, photo on the right with the ADD button sitting on its bottom edge. */
 @Composable
 fun FoodRow(item: MenuItem, qty: Int, onOpen: () -> Unit, onAdd: () -> Unit, onQty: (Int) -> Unit, modifier: Modifier = Modifier) {
-    Card(
-        onClick = onOpen,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-        modifier = modifier.fillMaxWidth(),
-    ) {
-        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.Top) {
-            Column(Modifier.weight(1f)) {
+    Column(modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth().clickable(onClick = onOpen).padding(vertical = 14.dp), verticalAlignment = Alignment.Top) {
+            Column(Modifier.weight(1f).padding(end = 14.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    VegMark(item.veg); Spacer(Modifier.width(8.dp))
-                    Text(item.groupLabel, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                    VegMark(item.veg, 15.dp)
                     if (item.popular) { Spacer(Modifier.width(8.dp)); PopularBadge() }
                 }
                 Spacer(Modifier.height(6.dp))
-                Text(item.name, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Spacer(Modifier.height(2.dp))
+                Text(item.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Spacer(Modifier.height(4.dp))
                 PriceText(item.price)
-                if (item.offer.isNotBlank()) { Spacer(Modifier.height(6.dp)); OfferBox(item.offer) }
+                if (item.offer.isNotBlank()) { Spacer(Modifier.height(8.dp)); OfferBox(item.offer) }
                 if (item.description.isNotBlank()) {
-                    Spacer(Modifier.height(6.dp))
+                    Spacer(Modifier.height(8.dp))
                     Text(item.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                } else {
+                    Spacer(Modifier.height(4.dp))
+                    Text(item.groupLabel, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                 }
             }
-            Spacer(Modifier.width(12.dp))
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                FoodImage(item.image, item.name, Modifier.size(112.dp).clip(RoundedCornerShape(16.dp)), grey = !item.available)
-                Spacer(Modifier.height(8.dp))
-                AddToCartControl(item, qty, onAdd, onQty)
+            Box(Modifier.width(132.dp), contentAlignment = Alignment.TopCenter) {
+                FoodImage(item.image, item.name, Modifier.size(132.dp).clip(RoundedCornerShape(16.dp)), grey = !item.available)
+                Box(Modifier.padding(top = 112.dp)) { AddToCartControl(item, qty, onAdd, onQty) }
             }
         }
+        Spacer(Modifier.height(18.dp))
+        HorizontalDivider(color = Hairline)
     }
 }
 
-/** Vertical card used in horizontal carousels on Home. */
+/** Photo-first card used in Home carousels. */
 @Composable
-fun FoodCard(item: MenuItem, qty: Int, onOpen: () -> Unit, onAdd: () -> Unit, onQty: (Int) -> Unit, width: Dp = 220.dp) {
-    Card(
-        onClick = onOpen,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
-        modifier = Modifier.width(width),
-    ) {
-        Box {
-            FoodImage(item.image, item.name, Modifier.fillMaxWidth().height(width * 0.72f), grey = !item.available)
-            Surface(color = Forest, contentColor = GoldLight, shape = CircleShape, border = BorderStroke(1.dp, Gold.copy(alpha = .6f)),
-                modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp)) {
-                Text(rupees(item.price), fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
-            }
+fun FoodCard(item: MenuItem, qty: Int, onOpen: () -> Unit, onAdd: () -> Unit, onQty: (Int) -> Unit, width: Dp = 172.dp) {
+    Column(Modifier.width(width).clip(RoundedCornerShape(16.dp)).clickable(onClick = onOpen)) {
+        Box(Modifier.fillMaxWidth().height(width * 0.9f + 18.dp)) {
+            FoodImage(item.image, item.name, Modifier.fillMaxWidth().height(width * 0.9f).clip(RoundedCornerShape(16.dp)), grey = !item.available)
             if (item.popular) Box(Modifier.align(Alignment.TopStart).padding(8.dp)) { PopularBadge() }
+            Box(Modifier.align(Alignment.BottomCenter)) { AddToCartControl(item, qty, onAdd, onQty) }
         }
-        Column(Modifier.padding(12.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                VegMark(item.veg, 14.dp); Spacer(Modifier.width(6.dp))
-                Text(item.groupLabel, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-            }
-            Spacer(Modifier.height(4.dp))
-            Text(item.name, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.heightIn(min = 42.dp))
-            if (item.offer.isNotBlank()) Text("🎁 " + item.offer, style = MaterialTheme.typography.bodySmall, color = GoldDark, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Spacer(Modifier.height(8.dp))
-            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) { AddToCartControl(item, qty, onAdd, onQty) }
+        Spacer(Modifier.height(8.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            VegMark(item.veg, 13.dp); Spacer(Modifier.width(6.dp))
+            Text(item.groupLabel, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
+        Spacer(Modifier.height(3.dp))
+        Text(item.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.heightIn(min = 40.dp))
+        Text(rupees(item.price), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
     }
 }
 
+/** Bold left-aligned heading with an optional green action, e.g. "See all". */
 @Composable
 fun SectionHeader(title: String, modifier: Modifier = Modifier, action: String? = null, onAction: () -> Unit = {}) {
-    Row(modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(title, style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f))
-        if (action != null) TextButton(onClick = onAction) { Text(action) }
+    Row(modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(title, style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
+        if (action != null) TextButton(onClick = onAction) { Text(action, color = Forest, fontWeight = FontWeight.SemiBold) }
+    }
+}
+
+/** Small centred caps label between hairlines: "── WHAT'S ON YOUR MIND? ──". */
+@Composable
+fun DividerLabel(text: String, modifier: Modifier = Modifier) {
+    Row(modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+        HorizontalDivider(Modifier.weight(1f), color = Hairline)
+        Text(text.uppercase(), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, letterSpacing = 0.12.em,
+            color = Muted, modifier = Modifier.padding(horizontal = 12.dp))
+        HorizontalDivider(Modifier.weight(1f), color = Hairline)
     }
 }
 
@@ -205,15 +217,15 @@ fun BackTopBar(title: String, onBack: () -> Unit, actions: @Composable RowScope.
         title = { Text(title, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
         actions = actions,
-        colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
+        colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.White, scrolledContainerColor = Color.White),
     )
 }
 
 @Composable
 fun EmptyState(icon: ImageVector, title: String, message: String, modifier: Modifier = Modifier, action: String? = null, onAction: () -> Unit = {}) {
     Column(modifier.fillMaxWidth().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Surface(shape = CircleShape, color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = .5f), modifier = Modifier.size(96.dp)) {
-            Box(contentAlignment = Alignment.Center) { Icon(icon, null, Modifier.size(44.dp), tint = MaterialTheme.colorScheme.secondary) }
+        Surface(shape = CircleShape, color = GreenTint, modifier = Modifier.size(96.dp)) {
+            Box(contentAlignment = Alignment.Center) { Icon(icon, null, Modifier.size(44.dp), tint = Forest) }
         }
         Spacer(Modifier.height(16.dp))
         Text(title, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
@@ -248,43 +260,42 @@ fun LoadingBox(modifier: Modifier = Modifier) {
 
 @Composable
 fun PrimaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, loading: Boolean = false) {
-    Button(onClick = onClick, enabled = enabled && !loading, modifier = modifier.fillMaxWidth().height(54.dp), shape = CircleShape) {
+    Button(onClick = onClick, enabled = enabled && !loading, modifier = modifier.fillMaxWidth().height(54.dp), shape = RoundedCornerShape(14.dp)) {
         if (loading) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.5.dp, color = MaterialTheme.colorScheme.onPrimary)
         else Text(text, style = MaterialTheme.typography.titleMedium)
     }
 }
 
-/** Gold gradient button, as on the website. */
+/** Compact solid green button (used on light headers). */
 @Composable
 fun GoldButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    Box(
-        modifier.height(50.dp).clip(CircleShape).background(Brush.horizontalGradient(listOf(Gold, GoldLight))).clickable(onClick = onClick).padding(horizontal = 24.dp),
-        contentAlignment = Alignment.Center,
-    ) { Text(text, color = ForestDark, style = MaterialTheme.typography.titleSmall) }
+    Button(onClick = onClick, shape = RoundedCornerShape(12.dp), modifier = modifier.height(46.dp)) {
+        Text(text, style = MaterialTheme.typography.titleSmall)
+    }
 }
 
 @Composable
-fun BrandLogo(size: Dp = 44.dp, ring: Color = Gold) {
+fun BrandLogo(size: Dp = 44.dp, ring: Color = Forest) {
     Box(Modifier.size(size).border(1.5.dp, ring, CircleShape), contentAlignment = Alignment.Center) {
         Icon(painterResource(R.drawable.ic_leaf), "Parichayam logo", tint = ring, modifier = Modifier.size(size * 0.5f))
     }
 }
 
-/** Sticky "View cart" bar shown above the bottom navigation. */
+/** Sticky green "View cart" bar shown above the bottom navigation. */
 @Composable
 fun CartBar(visible: Boolean, count: Int, total: Int, onClick: () -> Unit, modifier: Modifier = Modifier) {
     AnimatedVisibility(visible, enter = slideInVertically { it }, exit = slideOutVertically { it }, modifier = modifier) {
         Surface(
-            onClick = onClick, color = Forest, contentColor = Color.White, shape = RoundedCornerShape(18.dp),
+            onClick = onClick, color = Forest, contentColor = Color.White, shape = RoundedCornerShape(14.dp),
             shadowElevation = 8.dp, modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
         ) {
             Row(Modifier.padding(horizontal = 18.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Outlined.ShoppingBag, null, tint = GoldLight); Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
-                    Text("$count item${if (count == 1) "" else "s"}", style = MaterialTheme.typography.labelMedium, color = GoldLight)
-                    Text(rupees(total), style = MaterialTheme.typography.titleMedium)
+                    Text("$count item${if (count == 1) "" else "s"} added", style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = .8f))
+                    Text(rupees(total), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 }
-                Text("View cart", style = MaterialTheme.typography.titleSmall)
+                Text("View cart", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null)
             }
         }
     }
@@ -314,5 +325,18 @@ fun ListRow(icon: ImageVector, title: String, subtitle: String? = null, onClick:
 fun Pill(text: String, color: Color, contentColor: Color = Color.White) {
     Surface(color = color, contentColor = contentColor, shape = CircleShape) {
         Text(text, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
+    }
+}
+
+/** White status-bar icons while a dark green brand screen is showing; restores dark icons on exit. */
+@Composable
+fun LightStatusBarIcons() {
+    val view = androidx.compose.ui.platform.LocalView.current
+    if (view.isInEditMode) return
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        val window = view.context.findActivity()?.window
+        val controller = window?.let { androidx.core.view.WindowCompat.getInsetsController(it, view) }
+        controller?.isAppearanceLightStatusBars = false
+        onDispose { controller?.isAppearanceLightStatusBars = true }
     }
 }

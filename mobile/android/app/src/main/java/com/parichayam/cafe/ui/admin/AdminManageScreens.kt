@@ -39,7 +39,7 @@ fun AdminMenuScreen(vm: AdminViewModel, onBack: () -> Unit, onEdit: (String?) ->
     val host = remember { SnackbarHostState() }
     var q by remember { mutableStateOf("") }
     AdminErrorSnackbar(vm, host)
-    Scaffold(topBar = { BackTopBar("Menu", onBack) }, snackbarHost = { SnackbarHost(host) },
+    Scaffold(containerColor = Canvas, topBar = { BackTopBar("Menu", onBack) }, snackbarHost = { SnackbarHost(host) },
         floatingActionButton = { ExtendedFloatingActionButton(onClick = { onEdit(null) }, icon = { Icon(Icons.Filled.Add, null) }, text = { Text("Add dish") }) }) { pad ->
         LazyColumn(Modifier.padding(pad), contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 96.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item { OutlinedTextField(q, { q = it }, placeholder = { Text("Search menu") }, leadingIcon = { Icon(Icons.Outlined.Search, null) }, singleLine = true, modifier = Modifier.fillMaxWidth()) }
@@ -91,7 +91,7 @@ fun AdminItemEditScreen(vm: AdminViewModel, id: String?, onBack: () -> Unit) {
     val priceInt = price.toIntOrNull()
     val valid = name.trim().length >= 3 && priceInt != null && priceInt in 1..10000 && itemId.isNotBlank()
 
-    Scaffold(topBar = { BackTopBar(if (existing == null) "Add dish" else "Edit dish", onBack, actions = {
+    Scaffold(containerColor = Canvas, topBar = { BackTopBar(if (existing == null) "Add dish" else "Edit dish", onBack, actions = {
         if (existing != null) IconButton(onClick = { confirmDelete = true }) { Icon(Icons.Outlined.Delete, "Delete dish") }
     }) }, snackbarHost = { SnackbarHost(host) }) { pad ->
         Column(Modifier.padding(pad).imePadding().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -166,7 +166,7 @@ fun AdminDeliveryScreen(vm: AdminViewModel, onBack: () -> Unit) {
         OutlinedTextField(v, { set(it.filter { c -> c.isDigit() || (decimal && (c == '.' || c == '-')) }.take(12)) }, label = { Text(label) }, suffix = { Text(suffix) }, singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = if (decimal) KeyboardType.Decimal else KeyboardType.Number), modifier = Modifier.fillMaxWidth())
 
-    Scaffold(topBar = { BackTopBar("Delivery & ordering", onBack) }, snackbarHost = { SnackbarHost(host) }) { pad ->
+    Scaffold(containerColor = Canvas, topBar = { BackTopBar("Delivery & ordering", onBack) }, snackbarHost = { SnackbarHost(host) }) { pad ->
         Column(Modifier.padding(pad).imePadding().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Toggle("Delivery", "Accept home / hostel delivery orders", s.deliveryEnabled) { s = s.copy(deliveryEnabled = it) }
             Toggle("Takeaway", "Accept pickup orders", s.takeawayEnabled) { s = s.copy(takeawayEnabled = it) }
@@ -211,7 +211,7 @@ fun AdminCouponsScreen(vm: AdminViewModel, onBack: () -> Unit) {
     var editing by remember { mutableStateOf<Coupon?>(null) }
     var creating by remember { mutableStateOf(false) }
     AdminErrorSnackbar(vm, host)
-    Scaffold(topBar = { BackTopBar("Coupons", onBack) }, snackbarHost = { SnackbarHost(host) },
+    Scaffold(containerColor = Canvas, topBar = { BackTopBar("Coupons", onBack) }, snackbarHost = { SnackbarHost(host) },
         floatingActionButton = { ExtendedFloatingActionButton(onClick = { creating = true }, icon = { Icon(Icons.Filled.Add, null) }, text = { Text("New coupon") }) }) { pad ->
         if (list.isEmpty()) EmptyState(Icons.Outlined.LocalOffer, "No coupons", "Create percentage or flat discounts with a minimum order and expiry.", Modifier.padding(pad))
         else LazyColumn(Modifier.padding(pad), contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 96.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -281,7 +281,7 @@ fun AdminBookingsScreen(vm: AdminViewModel, onBack: () -> Unit) {
     var responding by remember { mutableStateOf<Pair<Reservation, BookingStatus>?>(null) }
     var showAll by remember { mutableStateOf(false) }
     AdminErrorSnackbar(vm, host)
-    Scaffold(topBar = { BackTopBar("Bookings & catering", onBack) }, snackbarHost = { SnackbarHost(host) }) { pad ->
+    Scaffold(containerColor = Canvas, topBar = { BackTopBar("Bookings & catering", onBack) }, snackbarHost = { SnackbarHost(host) }) { pad ->
         val shown = list?.filter { showAll || it.status == BookingStatus.PENDING || it.status == BookingStatus.CONFIRMED }
         Column(Modifier.padding(pad)) {
             Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -332,7 +332,7 @@ fun AdminCustomersScreen(vm: AdminViewModel, onBack: () -> Unit, onOpen: (String
     var q by remember { mutableStateOf("") }
     val host = remember { SnackbarHostState() }
     AdminErrorSnackbar(vm, host)
-    Scaffold(topBar = { BackTopBar("Customers", onBack) }, snackbarHost = { SnackbarHost(host) }) { pad ->
+    Scaffold(containerColor = Canvas, topBar = { BackTopBar("Customers", onBack) }, snackbarHost = { SnackbarHost(host) }) { pad ->
         Column(Modifier.padding(pad)) {
             OutlinedTextField(q, { q = it }, placeholder = { Text("Search name or phone") }, leadingIcon = { Icon(Icons.Outlined.Search, null) }, singleLine = true,
                 modifier = Modifier.fillMaxWidth().padding(16.dp))
@@ -357,7 +357,7 @@ fun AdminCustomerScreen(vm: AdminViewModel, uid: String, onBack: () -> Unit, onO
     val c = vm.customers.collectAsState().value?.firstOrNull { it.uid == uid }
     val orders by remember(uid) { vm.customerOrders(uid) }.collectAsState(initial = null)
     val context = LocalContext.current
-    Scaffold(topBar = { BackTopBar(c?.name?.ifBlank { null } ?: "Customer", onBack) }) { pad ->
+    Scaffold(containerColor = Canvas, topBar = { BackTopBar(c?.name?.ifBlank { null } ?: "Customer", onBack) }) { pad ->
         LazyColumn(Modifier.padding(pad), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item {
                 Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest)) {
@@ -407,7 +407,7 @@ fun AdminReportsScreen(vm: AdminViewModel, onBack: () -> Unit) {
         }
         vm.loadReport(from, now)
     }
-    Scaffold(topBar = { BackTopBar("Reports", onBack) }, snackbarHost = { SnackbarHost(host) }) { pad ->
+    Scaffold(containerColor = Canvas, topBar = { BackTopBar("Reports", onBack) }, snackbarHost = { SnackbarHost(host) }) { pad ->
         Column(Modifier.padding(pad).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { ranges.forEach { r -> FilterChip(range == r, { range = r }, label = { Text(r) }) } }
             val r = report

@@ -14,7 +14,7 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.LocationOn
+import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.ShoppingBag
 import androidx.compose.material.icons.outlined.Storefront
@@ -26,6 +26,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -64,47 +65,49 @@ fun HomeScreen(
 
     @Composable
     fun Carousel(list: List<MenuItem>) {
-        LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             items(list, key = { it.id }) { item ->
                 FoodCard(item, qty[item.id] ?: 0, { onOpenItem(item.id) }, { vm.add(item.id) }, { vm.setQty(item.id, it) })
             }
         }
     }
 
-    LazyColumn(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background), contentPadding = contentPadding) {
+    Box(Modifier.fillMaxSize()) {
+    LazyColumn(Modifier.fillMaxSize().background(Color.White), contentPadding = contentPadding) {
+        // Header: location, cart, search, delivery/takeaway switch.
         item {
-            Column(
-                Modifier.fillMaxWidth()
-                    .background(Brush.verticalGradient(listOf(ForestDark, Forest)), RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp))
-                    .statusBarsPadding().padding(start = 20.dp, end = 12.dp, top = 12.dp, bottom = 22.dp),
-            ) {
+            Column(Modifier.fillMaxWidth().statusBarsPadding().padding(start = 16.dp, end = 8.dp, top = 10.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    BrandLogo(42.dp)
-                    Spacer(Modifier.width(12.dp))
+                    Icon(Icons.Filled.LocationOn, null, tint = Forest, modifier = Modifier.size(26.dp))
+                    Spacer(Modifier.width(6.dp))
                     Column(Modifier.weight(1f)) {
-                        Text(if (userName.isNullOrBlank()) "Welcome to Parichayam" else "Hi ${userName.substringBefore(' ')}, welcome back",
-                            style = MaterialTheme.typography.titleMedium, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Outlined.LocationOn, null, tint = Gold, modifier = Modifier.size(14.dp))
-                            Text(" Angallu, near MITS College", style = MaterialTheme.typography.labelMedium, color = GoldLight)
-                        }
+                        Text(if (userName.isNullOrBlank()) "Parichayam Cafe" else "Hi, ${userName.substringBefore(' ')}",
+                            style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("Angallu, near MITS College, Madanapalle", style = MaterialTheme.typography.bodySmall, color = Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     IconButton(onClick = onCart) {
-                        BadgedBox(badge = { if (cart.count > 0) Badge(containerColor = Gold, contentColor = ForestDark) { Text("${cart.count}") } }) {
-                            Icon(Icons.Outlined.ShoppingBag, "Cart", tint = Color.White)
+                        BadgedBox(badge = { if (cart.count > 0) Badge(containerColor = Forest, contentColor = Color.White) { Text("${cart.count}") } }) {
+                            Icon(Icons.Outlined.ShoppingBag, "Cart", tint = Ink)
                         }
                     }
                 }
-                Spacer(Modifier.height(16.dp))
-                Surface(onClick = onSearch, shape = RoundedCornerShape(16.dp), color = Color.White, modifier = Modifier.fillMaxWidth().padding(end = 8.dp).height(52.dp)) {
-                    Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Spacer(Modifier.height(12.dp))
+                Surface(
+                    onClick = onSearch, shape = RoundedCornerShape(14.dp), color = Color.White,
+                    border = BorderStroke(1.dp, Hairline), shadowElevation = 3.dp,
+                    modifier = Modifier.fillMaxWidth().padding(end = 8.dp).height(52.dp),
+                ) {
+                    Row(Modifier.padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Outlined.Search, null, tint = Forest)
                         Spacer(Modifier.width(10.dp))
-                        Text("Search biryani, starters, milkshakes…", color = Muted, style = MaterialTheme.typography.bodyMedium)
+                        Text("Search \"biryani\", \"lollipop\", \"oreo\"…", color = Muted, style = MaterialTheme.typography.bodyMedium, maxLines = 1)
                     }
                 }
-                Spacer(Modifier.height(14.dp))
-                Row(Modifier.padding(end = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Spacer(Modifier.height(12.dp))
+                Row(
+                    Modifier.padding(end = 8.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Canvas).padding(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
                     ModeChip(Icons.Outlined.TwoWheeler, "Delivery", if (delivery.deliveryEnabled) "Free within ${trimKm(delivery.freeRadiusKm)} km" else "Paused today",
                         cart.type == OrderType.DELIVERY, delivery.deliveryEnabled, Modifier.weight(1f)) { vm.setOrderType(OrderType.DELIVERY) }
                     ModeChip(Icons.Outlined.Storefront, "Takeaway", if (delivery.takeawayEnabled) "Pick up hot" else "Paused today",
@@ -113,73 +116,114 @@ fun HomeScreen(
             }
         }
 
-        item {
+        // Promo banners.
+        if (banners.isNotEmpty()) item {
             val pager = rememberPagerState { banners.size }
             LaunchedEffect(banners.size) {
                 while (banners.size > 1) { delay(5000); pager.animateScrollToPage((pager.currentPage + 1) % banners.size) }
             }
-            HorizontalPager(pager, contentPadding = PaddingValues(horizontal = 20.dp), pageSpacing = 12.dp, modifier = Modifier.padding(top = 20.dp)) { i ->
+            HorizontalPager(pager, contentPadding = PaddingValues(horizontal = 16.dp), pageSpacing = 10.dp, modifier = Modifier.padding(top = 18.dp)) { i ->
                 val b = banners[i]
-                Box(Modifier.fillMaxWidth().height(170.dp).clip(RoundedCornerShape(24.dp)).clickable { onBanner(b.action) }) {
+                Box(Modifier.fillMaxWidth().height(168.dp).clip(RoundedCornerShape(20.dp)).clickable { onBanner(b.action) }) {
                     FoodImage(b.image, null, Modifier.matchParentSize())
-                    Box(Modifier.matchParentSize().background(Brush.horizontalGradient(listOf(ForestDark.copy(alpha = .92f), Color.Transparent))))
-                    Column(Modifier.align(Alignment.CenterStart).padding(20.dp).fillMaxWidth(0.68f)) {
-                        Text(b.title, style = MaterialTheme.typography.headlineSmall, color = Color.White)
+                    Box(Modifier.matchParentSize().background(Brush.horizontalGradient(listOf(ForestDark.copy(alpha = .9f), ForestDark.copy(alpha = .35f), Color.Transparent))))
+                    Column(Modifier.align(Alignment.CenterStart).padding(20.dp).fillMaxWidth(0.66f)) {
+                        Text(b.title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.ExtraBold, color = Color.White)
                         Spacer(Modifier.height(4.dp))
-                        Text(b.subtitle, style = MaterialTheme.typography.bodySmall, color = GoldLight, maxLines = 3)
+                        Text(b.subtitle, style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = .85f), maxLines = 3)
+                        Spacer(Modifier.height(10.dp))
+                        Surface(color = Color.White, contentColor = Forest, shape = RoundedCornerShape(8.dp)) {
+                            Text("Explore", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp))
+                        }
                     }
+                }
+            }
+            if (banners.size > 1) Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.Center) {
+                repeat(banners.size) { i ->
+                    Box(Modifier.padding(horizontal = 3.dp).size(width = if (i == pager.currentPage) 16.dp else 6.dp, height = 6.dp)
+                        .clip(CircleShape).background(if (i == pager.currentPage) Forest else Hairline))
                 }
             }
         }
 
+        // Categories.
         item {
             Spacer(Modifier.height(24.dp))
-            SectionHeader("Categories")
-            Spacer(Modifier.height(8.dp))
+            DividerLabel("What's on your mind?")
+            Spacer(Modifier.height(14.dp))
             val cats = listOf(
                 MenuFilter.NV_BIRYANI to "chicken-dum-biryani", MenuFilter.VEG_BIRYANI to "paneer-biryani",
                 MenuFilter.NV_STARTERS to "dragon-chicken", MenuFilter.REG_SHAKES to "chocolate-milkshake",
                 MenuFilter.DOUBLE_SHAKES to "oreo-with-ice-cream", MenuFilter.VEG to "veg-dum-biryani",
             )
-            LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 items(cats) { (f, img) ->
-                    Column(Modifier.width(84.dp).clickable { onCategory(f) }, horizontalAlignment = Alignment.CenterHorizontally) {
-                        Surface(shape = CircleShape, border = BorderStroke(2.dp, Gold), modifier = Modifier.size(76.dp)) {
-                            FoodImage("file:///android_asset/menu/$img.jpg", null, Modifier.fillMaxSize())
-                        }
+                    Column(Modifier.width(80.dp).clip(RoundedCornerShape(12.dp)).clickable { onCategory(f) }, horizontalAlignment = Alignment.CenterHorizontally) {
+                        FoodImage("file:///android_asset/menu/$img.jpg", null, Modifier.size(76.dp).clip(CircleShape))
                         Spacer(Modifier.height(6.dp))
-                        Text(f.label, style = MaterialTheme.typography.labelMedium, maxLines = 2, lineHeight = 15.sp,
+                        Text(f.label, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, maxLines = 2, lineHeight = 16.sp,
                             textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                     }
                 }
             }
         }
 
+        // Quick filters.
+        item {
+            Spacer(Modifier.height(18.dp))
+            LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                item { QuickFilter("Pure Veg", VegGreen) { onCategory(MenuFilter.VEG) } }
+                item { QuickFilter("Non-Veg", NonVegRed) { onCategory(MenuFilter.NON_VEG) } }
+                item { QuickFilter("Biryani", null) { onCategory(MenuFilter.NV_BIRYANI) } }
+                item { QuickFilter("Starters", null) { onCategory(MenuFilter.NV_STARTERS) } }
+                item { QuickFilter("Milkshakes", null) { onCategory(MenuFilter.REG_SHAKES) } }
+            }
+        }
+
         if (recent.isNotEmpty()) item {
-            Spacer(Modifier.height(24.dp)); SectionHeader("Order again"); Spacer(Modifier.height(6.dp)); Carousel(recent)
+            Spacer(Modifier.height(26.dp)); SectionHeader("Order again"); Spacer(Modifier.height(8.dp)); Carousel(recent)
         }
         if (chef.isNotEmpty()) item {
-            Spacer(Modifier.height(24.dp)); SectionHeader("Chef's favourites", action = "See menu", onAction = onSeeAll); Spacer(Modifier.height(6.dp)); Carousel(chef)
+            Spacer(Modifier.height(26.dp)); SectionHeader("Chef's favourites", action = "See all", onAction = onSeeAll); Spacer(Modifier.height(8.dp)); Carousel(chef)
         }
         if (biryanis.isNotEmpty()) item {
-            Spacer(Modifier.height(24.dp)); SectionHeader("Popular biryanis", action = "All biryani") { onCategory(MenuFilter.NV_BIRYANI) }; Spacer(Modifier.height(6.dp)); Carousel(biryanis)
+            Spacer(Modifier.height(26.dp)); SectionHeader("Popular biryanis", action = "See all") { onCategory(MenuFilter.NV_BIRYANI) }; Spacer(Modifier.height(8.dp)); Carousel(biryanis)
         }
         if (offers.isNotEmpty()) item {
-            Spacer(Modifier.height(24.dp)); SectionHeader("Special offers"); 
-            Text("Complimentary items with these dishes", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 20.dp))
-            Spacer(Modifier.height(10.dp)); Carousel(offers)
+            Spacer(Modifier.height(26.dp)); SectionHeader("Served with sides"); Spacer(Modifier.height(8.dp)); Carousel(offers)
         }
         if (recommended.isNotEmpty()) item {
-            Spacer(Modifier.height(24.dp)); SectionHeader("Recommended for you"); Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(28.dp)); DividerLabel("Recommended for you"); Spacer(Modifier.height(4.dp))
         }
         items(recommended, key = { "rec-" + it.id }) { item ->
             FoodRow(item, qty[item.id] ?: 0, { onOpenItem(item.id) }, { vm.add(item.id) }, { vm.setQty(item.id, it) },
-                Modifier.padding(horizontal = 20.dp, vertical = 6.dp))
+                Modifier.padding(horizontal = 16.dp))
         }
         item {
             Spacer(Modifier.height(20.dp))
-            OutlinedButton(onClick = onSeeAll, modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).height(50.dp)) { Text("Browse full menu") }
-            Spacer(Modifier.height(24.dp))
+            OutlinedButton(
+                onClick = onSeeAll, shape = RoundedCornerShape(14.dp), border = BorderStroke(1.dp, Forest.copy(alpha = .4f)),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(52.dp),
+            ) { Text("Browse full menu", color = Forest, fontWeight = FontWeight.Bold) }
+            // Sign-off footer.
+            Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 36.dp, bottom = 28.dp)) {
+                Text("Taste Tradition.\nFeel at Home.", style = MaterialTheme.typography.displaySmall, color = Color(0xFFCDD3D0), fontWeight = FontWeight.ExtraBold)
+                Spacer(Modifier.height(10.dp))
+                Text("Made with care at Parichayam, Angallu", style = MaterialTheme.typography.bodySmall, color = Color(0xFFA9B1AD))
+            }
+        }
+    }
+    // Keep the status bar readable over scrolled content.
+    Box(Modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars).background(Color.White))
+    }
+}
+
+@Composable
+private fun QuickFilter(label: String, dot: Color?, onClick: () -> Unit) {
+    Surface(onClick = onClick, shape = RoundedCornerShape(10.dp), color = Color.White, border = BorderStroke(1.dp, Hairline), shadowElevation = 1.dp) {
+        Row(Modifier.padding(horizontal = 14.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (dot != null) { VegMark(dot == VegGreen, 13.dp); Spacer(Modifier.width(6.dp)) }
+            Text(label, style = MaterialTheme.typography.labelLarge)
         }
     }
 }
@@ -189,18 +233,18 @@ fun trimKm(v: Double): String = if (v % 1.0 == 0.0) v.toInt().toString() else "%
 @Composable
 private fun ModeChip(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, sub: String, selected: Boolean, enabled: Boolean, modifier: Modifier, onClick: () -> Unit) {
     Surface(
-        onClick = onClick, enabled = enabled, shape = RoundedCornerShape(16.dp),
-        color = if (selected) Gold else Color.White.copy(alpha = .08f),
-        contentColor = if (selected) ForestDark else Color.White,
-        border = BorderStroke(1.dp, if (selected) Gold else GoldLight.copy(alpha = .4f)),
+        onClick = onClick, enabled = enabled, shape = RoundedCornerShape(11.dp),
+        color = if (selected) Color.White else Color.Transparent,
+        contentColor = if (selected) Forest else Muted,
+        shadowElevation = if (selected) 2.dp else 0.dp,
         modifier = modifier,
     ) {
-        Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(icon, null)
+        Row(Modifier.padding(horizontal = 12.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(icon, null, Modifier.size(22.dp))
             Spacer(Modifier.width(8.dp))
             Column {
-                Text(title, style = MaterialTheme.typography.titleSmall)
-                Text(sub, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                Text(sub, style = MaterialTheme.typography.labelSmall, color = if (selected) Muted else Muted.copy(alpha = .8f), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }

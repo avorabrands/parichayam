@@ -57,14 +57,16 @@ fun ExploreScreen(vm: MenuViewModel, focusSearch: Boolean, onOpenItem: (String) 
     LaunchedEffect(focusSearch) { if (focusSearch) runCatching { focus.requestFocus() } }
 
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).padding(top = contentPadding.calculateTopPadding())) {
-        Column(Modifier.statusBarsPadding().padding(horizontal = 20.dp, vertical = 12.dp)) {
-            Text("Our menu", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.primary)
+        Column(Modifier.statusBarsPadding().padding(horizontal = 16.dp, vertical = 12.dp)) {
+            Text("Menu", style = MaterialTheme.typography.headlineMedium)
+            Text("Biryani, starters and milkshakes from our kitchen", style = MaterialTheme.typography.bodySmall, color = Muted)
             Spacer(Modifier.height(12.dp))
             OutlinedTextField(
                 value = query, onValueChange = { vm.query.value = it.take(40) },
                 leadingIcon = { Icon(Icons.Outlined.Search, null) },
                 trailingIcon = { if (query.isNotEmpty()) IconButton(onClick = { vm.query.value = "" }) { Icon(Icons.Filled.Close, "Clear search") } },
-                placeholder = { Text("Search dishes") }, singleLine = true, shape = RoundedCornerShape(16.dp),
+                placeholder = { Text("Search dishes") }, singleLine = true, shape = RoundedCornerShape(14.dp),
+                colors = OutlinedTextFieldDefaults.colors(unfocusedBorderColor = Hairline, focusedBorderColor = Forest, focusedLeadingIconColor = Forest),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = { vm.saveSearch(query); focusManager.clearFocus() }),
                 modifier = Modifier.fillMaxWidth().focusRequester(focus).onFocusChangedCompat { searchFocused = it },
@@ -83,19 +85,25 @@ fun ExploreScreen(vm: MenuViewModel, focusSearch: Boolean, onOpenItem: (String) 
                 }
             }
         }
-        LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             items(MenuFilter.entries) { f ->
                 FilterChip(
                     selected = f == filter, onClick = { vm.filter.value = f }, label = { Text(f.label) },
-                    colors = FilterChipDefaults.filterChipColors(selectedContainerColor = MaterialTheme.colorScheme.primary, selectedLabelColor = MaterialTheme.colorScheme.onPrimary),
-                    modifier = Modifier.height(40.dp),
+                    leadingIcon = when (f) { MenuFilter.VEG -> { { VegMark(true, 13.dp) } }; MenuFilter.NON_VEG -> { { VegMark(false, 13.dp) } }; else -> null },
+                    shape = RoundedCornerShape(10.dp),
+                    colors = FilterChipDefaults.filterChipColors(
+                        containerColor = Color.White, labelColor = Ink,
+                        selectedContainerColor = GreenTint, selectedLabelColor = Forest,
+                    ),
+                    border = FilterChipDefaults.filterChipBorder(enabled = true, selected = f == filter, borderColor = Hairline, selectedBorderColor = Forest, selectedBorderWidth = 1.dp),
+                    modifier = Modifier.height(38.dp),
                 )
             }
         }
-        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("${list.size} item${if (list.size == 1) "" else "s"}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
             Box {
-                TextButton(onClick = { sortOpen = true }) { Icon(Icons.AutoMirrored.Filled.Sort, null); Spacer(Modifier.width(6.dp)); Text(sort.label) }
+                TextButton(onClick = { sortOpen = true }) { Icon(Icons.AutoMirrored.Filled.Sort, null, tint = Forest); Spacer(Modifier.width(6.dp)); Text(sort.label, color = Forest) }
                 DropdownMenu(sortOpen, { sortOpen = false }) {
                     MenuSort.entries.forEach { s -> DropdownMenuItem(text = { Text(s.label) }, onClick = { vm.sort.value = s; sortOpen = false }) }
                 }
@@ -107,8 +115,7 @@ fun ExploreScreen(vm: MenuViewModel, focusSearch: Boolean, onOpenItem: (String) 
             }
         } else {
             LazyColumn(
-                contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = contentPadding.calculateBottomPadding() + 16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 0.dp, bottom = contentPadding.calculateBottomPadding() + 16.dp),
             ) {
                 items(list, key = { it.id }) { item ->
                     FoodRow(item, qty[item.id] ?: 0, { onOpenItem(item.id) }, { vm.add(item.id) }, { vm.setQty(item.id, it) })
@@ -152,14 +159,14 @@ fun ItemDetailScreen(vm: MenuViewModel, id: String, onBack: () -> Unit, onGoToCa
                     }
                 }
             }
-            Column(Modifier.offset(y = (-24).dp).clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)).background(MaterialTheme.colorScheme.background).padding(24.dp)) {
+            Column(Modifier.offset(y = (-24).dp).clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)).background(Color.White).padding(20.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     VegMark(item.veg, 18.dp); Spacer(Modifier.width(8.dp))
                     Text(if (item.veg) "Vegetarian · ${item.groupLabel}" else "Non-vegetarian · ${item.groupLabel}", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     if (item.popular) { Spacer(Modifier.width(8.dp)); PopularBadge() }
                 }
                 Spacer(Modifier.height(10.dp))
-                Text(item.name, style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.primary)
+                Text(item.name, style = MaterialTheme.typography.headlineMedium)
                 Spacer(Modifier.height(6.dp))
                 PriceText(item.price, big = true)
                 if (!item.available) { Spacer(Modifier.height(10.dp)); ErrorBanner("Currently unavailable. Please check back later.") }
@@ -169,7 +176,7 @@ fun ItemDetailScreen(vm: MenuViewModel, id: String, onBack: () -> Unit, onGoToCa
                 }
                 if (item.offer.isNotBlank()) {
                     Spacer(Modifier.height(16.dp))
-                    Text(if (item.offer.startsWith("Free", true)) "Complimentary with this dish" else "Comes with", style = MaterialTheme.typography.titleSmall)
+                    Text("Comes with", style = MaterialTheme.typography.titleSmall)
                     Spacer(Modifier.height(6.dp)); OfferBox(item.offer)
                 }
                 if (item.available) {
@@ -190,10 +197,10 @@ fun ItemDetailScreen(vm: MenuViewModel, id: String, onBack: () -> Unit, onGoToCa
         if (item.available) Surface(shadowElevation = 12.dp, color = MaterialTheme.colorScheme.surfaceContainerLowest, modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
             Row(Modifier.navigationBarsPadding().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (added) {
-                    OutlinedButton(onClick = onGoToCart, modifier = Modifier.weight(1f).height(54.dp)) { Text("Go to cart") }
+                    OutlinedButton(onClick = onGoToCart, shape = RoundedCornerShape(14.dp), border = androidx.compose.foundation.BorderStroke(1.dp, Forest.copy(alpha = .4f)), modifier = Modifier.weight(1f).height(54.dp)) { Text("Go to cart", color = Forest, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold) }
                     Spacer(Modifier.width(12.dp))
                 }
-                Button(onClick = { vm.add(item.id, qty, note.ifBlank { null }); added = true; qty = 1 }, shape = CircleShape, modifier = Modifier.weight(1.4f).height(54.dp)) {
+                Button(onClick = { vm.add(item.id, qty, note.ifBlank { null }); added = true; qty = 1 }, shape = RoundedCornerShape(14.dp), modifier = Modifier.weight(1.4f).height(54.dp)) {
                     Text(if (added) "Add more · ${rupees(item.price * qty)}" else "Add to cart · ${rupees(item.price * qty)}", style = MaterialTheme.typography.titleSmall)
                 }
             }
@@ -208,12 +215,11 @@ fun FavouritesScreen(vm: MenuViewModel, onOpenItem: (String) -> Unit, onBrowse: 
     val qty by vm.quantities.collectAsState()
     val list = items.filter { it.id in favs }
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding()) {
-        Text("Favourites", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(20.dp))
+        Text("Favourites", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp))
         if (list.isEmpty()) {
             EmptyState(Icons.Outlined.FavoriteBorder, "No favourites yet", "Tap the heart on any dish to save it here for quick ordering.", action = "Browse menu", onAction = onBrowse)
         } else LazyColumn(
-            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = contentPadding.calculateBottomPadding() + 16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = contentPadding.calculateBottomPadding() + 16.dp),
         ) {
             items(list, key = { it.id }) { item ->
                 FoodRow(item, qty[item.id] ?: 0, { onOpenItem(item.id) }, { vm.add(item.id) }, { vm.setQty(item.id, it) })
