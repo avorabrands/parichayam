@@ -21,6 +21,7 @@ const SMS_PROVIDER = defineString('SMS_PROVIDER', { default: 'firebase', descrip
 const MSG91_TEMPLATE_ID = defineString('MSG91_TEMPLATE_ID', { default: '', description: 'MSG91 OTP template id (DLT-approved template using ##OTP##).' });
 const MSG91_AUTH_KEY = defineSecret('MSG91_AUTH_KEY');
 const OTP_TEST_PHONE = defineString('OTP_TEST_PHONE', { default: '', description: 'Optional 10-digit number that never gets an SMS (for Play review). Empty = none.' });
+const TRUECALLER_CLIENT_ID = defineString('TRUECALLER_CLIENT_ID', { default: '', description: 'Truecaller SDK client id (public). Empty = Truecaller login off.' });
 const OTP_TEST_CODE = defineString('OTP_TEST_CODE', { default: '', description: 'Fixed 6-digit code for OTP_TEST_PHONE.' });
 
 const CODE_TTL_MS = 5 * 60 * 1000;
@@ -130,6 +131,11 @@ export const verifyOtp = onCall({ region: REGION }, async (req) => {
   });
   if (problem) throw new HttpsError(problem[0] as 'failed-precondition', problem[1]);
 
+  return { token: await customTokenFor(p10) };
+});
+
+/** Finds (or creates) the Firebase account for this verified number and returns a sign-in token. */
+async function customTokenFor(p10: string, name?: string): Promise<string> {
   const phone = `+91${p10}`;
   const auth = getAuth();
   const user = await auth.getUserByPhoneNumber(phone).catch(async (e: { code?: string }) => {
@@ -137,5 +143,50 @@ export const verifyOtp = onCall({ region: REGION }, async (req) => {
     throw e;
   });
   if (user.disabled) throw new HttpsError('permission-denied', 'This account has been disabled. Please contact the restaurant.');
-  return { token: await auth.createCustomToken(user.uid) };
+  if (name) {
+    // Fill in the name from Truecaller only if the customer hasn't set one yet.
+    const ref = db().collection('users').doc(user.uid);
+    await db().runTransaction(async (tx) => {
+      const s = await tx.get(ref);
+      if (!String(s.get('name') ?? '').trim()) tx.set(ref, { name, phone, phone10: p10 }, { merge: true });
+    });
+  }
+  return auth.createCustomToken(user.uid);
+}
+
+const TC_BASE = 'https://oauth-account-noneu.truecaller.com/v1';
+
+/**
+ * Truecaller one-tap login. The app sends the one-time authorization code and its PKCE verifier;
+ * the server exchanges them with Truecaller for the verified phone number, so the app's word is
+ * never trusted on its own.
+ */
+export const truecallerLogin = onCall({ region: REGION }, async (req) => {
+  const clientId = TRUECALLER_CLIENT_ID.value().trim();
+  if (!clientId) throw new HttpsError('failed-precondition', 'Truecaller login is not available. Please use your mobile number.');
+  const code = String(req.data?.code ?? '').slice(0, 512);
+  const verifier = String(req.data?.codeVerifier ?? '').slice(0, 256);
+  if (!code || !verifier) throw new HttpsError('invalid-argument', 'Truecaller login failed. Please try again.');
+
+  const fail = (what: string, detail: unknown): never => {
+    logger.warn(`Truecaller ${what} failed`, detail);
+    throw new HttpsError('unauthenticated', 'Truecaller login failed. Please use your mobile number.');
+  };
+  const tokenRes = await fetch(`${TC_BASE}/token`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ grant_type: 'authorization_code', client_id: clientId, code, code_verifier: verifier }).toString(),
+  });
+  const tok = (await tokenRes.json().catch(() => ({}))) as { access_token?: string };
+  if (!tokenRes.ok || !tok.access_token) fail('token', { status: tokenRes.status });
+
+  const infoRes = await fetch(`${TC_BASE}/userinfo`, { headers: { authorization: `Bearer ${tok.access_token}` } });
+  const info = (await infoRes.json().catch(() => ({}))) as { phone_number?: string | number; given_name?: string; family_name?: string };
+  if (!infoRes.ok) fail('userinfo', { status: infoRes.status });
+
+  const digits = String(info.phone_number ?? '').replace(/\D/g, '');
+  const p10 = digits.length === 12 && digits.startsWith('91') ? digits.slice(2) : '';
+  if (!/^[6-9]\d{9}$/.test(p10)) throw new HttpsError('failed-precondition', 'Only Indian mobile numbers can log in. Please use your mobile number.');
+  const name = [info.given_name, info.family_name].map((x) => String(x ?? '').trim()).filter(Boolean).join(' ').slice(0, 60);
+  return { token: await customTokenFor(p10, name || undefined) };
 });

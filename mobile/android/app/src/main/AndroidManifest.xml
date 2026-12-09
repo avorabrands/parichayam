@@ -60,6 +60,9 @@
             android:foregroundServiceType="location" />
 
         <meta-data
+            android:name="com.truecaller.android.sdk.ClientId"
+            android:value="${TRUECALLER_CLIENT_ID}" />
+        <meta-data
             android:name="com.google.android.geo.API_KEY"
             android:value="${MAPS_API_KEY}" />
         <meta-data

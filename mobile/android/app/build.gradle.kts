@@ -35,6 +35,10 @@ android {
         val mapsKey = localProps.getProperty("MAPS_API_KEY", "")
         manifestPlaceholders["MAPS_API_KEY"] = mapsKey
         buildConfigField("boolean", "MAPS_ENABLED", mapsKey.isNotBlank().toString())
+        // Truecaller one-tap login: client id from sdk-console.truecaller.com (public, not a secret)
+        val truecallerId = localProps.getProperty("TRUECALLER_CLIENT_ID", "")
+        manifestPlaceholders["TRUECALLER_CLIENT_ID"] = truecallerId
+        buildConfigField("boolean", "TRUECALLER_ENABLED", truecallerId.isNotBlank().toString())
         buildConfigField("String", "FUNCTIONS_REGION", "\"asia-south1\"")
     }
 
@@ -115,6 +119,7 @@ dependencies {
     implementation("com.google.android.gms:play-services-location:21.3.0")
     // SMS User Consent: fills in the login code from our own SMS sender, no SMS permission needed
     implementation("com.google.android.gms:play-services-auth-api-phone:18.2.0")
+    implementation("com.truecaller.android.sdk:truecaller-sdk:3.3.0")
     implementation("com.google.maps.android:maps-compose:6.4.1")
     implementation("com.google.android.play:app-update-ktx:2.1.0")
 

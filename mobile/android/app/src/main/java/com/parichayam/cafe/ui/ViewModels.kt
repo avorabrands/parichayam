@@ -237,6 +237,23 @@ class AuthViewModel(private val c: AppContainer) : ViewModel() {
     val ui = _ui.asStateFlow()
     private var timer: Job? = null
 
+    val truecallerUsable = com.parichayam.cafe.data.repo.TruecallerLogin.usable
+
+    init {
+        viewModelScope.launch {
+            com.parichayam.cafe.data.repo.TruecallerLogin.results.collect { r ->
+                when (r) {
+                    is com.parichayam.cafe.data.repo.TruecallerLogin.Result.Failed -> _ui.update { it.copy(loading = false, error = r.message) }
+                    is com.parichayam.cafe.data.repo.TruecallerLogin.Result.Code -> {
+                        _ui.update { it.copy(loading = true, error = null) }
+                        try { c.auth.truecallerLogin(r.code, r.verifier); _ui.update { it.copy(loading = false) } }
+                        catch (e: Exception) { _ui.update { it.copy(loading = false, error = e.friendly()) } }
+                    }
+                }
+            }
+        }
+    }
+
     fun reset() { _ui.value = LoginUi() }
     fun editPhone() { _ui.update { it.copy(step = 0, error = null) } }
 

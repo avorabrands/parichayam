@@ -20,6 +20,8 @@ Online payments are processed by Razorpay. We never see or store your card numbe
 ## Who we share data with
 
 - Google Firebase (hosting, login, database, notifications, analytics) and Razorpay (payments) as our service providers.
+- If you choose "Continue with Truecaller", Truecaller confirms your mobile number and shares your name with us, only after you agree on its screen.
+- When login codes are sent from our own SMS sender, our SMS provider (MSG91) receives your mobile number to deliver the code.
 - Our restaurant staff, only to prepare and deliver your order or booking.
 We do not sell your personal data.
 

@@ -133,6 +133,13 @@ class AuthRepository(private val scope: CoroutineScope) {
         Backend.auth.signInWithCustomToken(token).await()
     }
 
+    /** Truecaller one-tap: the backend swaps the one-time code for the verified number. */
+    suspend fun truecallerLogin(code: String, verifier: String) {
+        val token = Backend.call("truecallerLogin", mapOf("code" to code, "codeVerifier" to verifier))["token"] as? String
+            ?: error("Truecaller login failed. Please use your mobile number.")
+        Backend.auth.signInWithCustomToken(token).await()
+    }
+
     suspend fun verifyCode(verificationId: String, code: String) {
         val credential = PhoneAuthProvider.getCredential(verificationId, code)
         Backend.auth.signInWithCredential(credential).await()

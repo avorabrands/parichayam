@@ -9,6 +9,8 @@ import android.content.IntentFilter
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.Animatable
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Call
 import androidx.core.content.ContextCompat
 import androidx.core.os.BundleCompat
 import com.google.android.gms.auth.api.phone.SmsRetriever
@@ -136,6 +138,13 @@ fun LoginScreen(vm: AuthViewModel, onBack: () -> Unit, onLoggedIn: (needsProfile
         val sms = r.data?.getStringExtra(SmsRetriever.EXTRA_SMS_MESSAGE).orEmpty()
         Regex("""\b(\d{6})\b""").find(sms)?.groupValues?.get(1)?.let { code = it; vm.verify(it) }
     }
+    // Truecaller one-tap (shown only when Truecaller is installed and the app key is set)
+    LaunchedEffect(Unit) { com.parichayam.cafe.data.repo.TruecallerLogin.init(ctx) }
+    val tcUsable by vm.truecallerUsable.collectAsState()
+    val tcLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+        activity?.let { com.parichayam.cafe.data.repo.TruecallerLogin.onActivityResult(it, r.resultCode, r.data) }
+    }
+
     DisposableEffect(ui.step, ui.serverOtp, ui.sends) {
         if (ui.step != 1 || !ui.serverOtp) return@DisposableEffect onDispose { }
         val receiver = object : BroadcastReceiver() {
@@ -181,6 +190,25 @@ fun LoginScreen(vm: AuthViewModel, onBack: () -> Unit, onLoggedIn: (needsProfile
                 Spacer(Modifier.height(20.dp))
                 val valid = normalizeIndianMobile(phone) != null
                 PrimaryButton("Send OTP", onClick = { activity?.let { vm.sendCode(it, normalizeIndianMobile(phone)!!) } }, enabled = valid, loading = ui.loading)
+                if (tcUsable) {
+                    Row(Modifier.fillMaxWidth().padding(vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        HorizontalDivider(Modifier.weight(1f))
+                        Text("  or  ", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        HorizontalDivider(Modifier.weight(1f))
+                    }
+                    OutlinedButton(
+                        onClick = { activity?.let { com.parichayam.cafe.data.repo.TruecallerLogin.start(it, tcLauncher) } },
+                        enabled = !ui.loading,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth().height(52.dp),
+                    ) {
+                        Icon(Icons.Rounded.Call, null, tint = Color(0xFF0087FF), modifier = Modifier.size(20.dp))
+                        Spacer(Modifier.width(10.dp))
+                        Text("Continue with Truecaller", style = MaterialTheme.typography.titleSmall)
+                    }
+                    Text("No OTP needed if Truecaller is set up on this phone.", style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
+                }
             } else {
                 Text("Enter the 6-digit code", style = MaterialTheme.typography.titleMedium)
                 Text("Sent to +91 ${ui.phone}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)

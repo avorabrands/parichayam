@@ -18,7 +18,7 @@ Fill these in Play Console → App content → Data safety. They describe what t
 |---|---|---|---|---|
 | Personal info → Name | Yes | Required to order | App functionality | Shown to staff on the order |
 | Personal info → Email address | Yes | Optional | App functionality | Pre-filled in Razorpay for the receipt |
-| Personal info → Phone number | Yes | Required to log in | Account management, App functionality | Firebase phone OTP, or MSG91 (India) once the own SMS sender is switched on |
+| Personal info → Phone number | Yes | Required to log in | Account management, App functionality | Firebase phone OTP, MSG91 (India) once the own SMS sender is on, or Truecaller one-tap if the user chooses it |
 | Personal info → Address | Yes | Required for delivery only | App functionality | Saved addresses |
 | Location → Precise location | Yes | Optional | App functionality | Only when the user taps "Use my current location" while adding an address; not collected in background |
 | Financial info → User payment info | Yes (by the Razorpay SDK) | Optional (online payment only) | App functionality | Card/UPI details go to Razorpay; the app and server never see them |

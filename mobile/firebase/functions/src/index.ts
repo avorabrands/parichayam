@@ -20,7 +20,7 @@ import {
   quote as priceQuote, normaliseCart, DEFAULT_SETTINGS, toSettings, isOpen, canMove, PricingError, MenuRow, CouponRow, Settings, Quote,
 } from './pricing';
 import { Razorpay, verifyCheckoutSignature, verifyWebhookSignature } from './razorpay';
-export { requestOtp, verifyOtp } from './otp';
+export { requestOtp, verifyOtp, truecallerLogin } from './otp';
 
 initializeApp();
 const db = getFirestore();
