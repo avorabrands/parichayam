@@ -156,7 +156,11 @@ fun AppRoot(container: AppContainer, pendingIntent: MutableStateFlow<Intent?>) {
                     }
                     composable("login") {
                         LoginScreen(authVm, onBack = { nav.popBackStack() }, onLoggedIn = { needsProfile ->
-                            if (needsProfile) nav.navigate("register") { popUpTo("login") { inclusive = true } } else nav.popBackStack()
+                            // Only leave once: the login screen can report success twice (sign-in, then the role arriving),
+                            // and a second pop would close the delivery dashboard a partner was just sent to.
+                            if (nav.currentDestination?.route == "login") {
+                                if (needsProfile) nav.navigate("register") { popUpTo("login") { inclusive = true } } else nav.popBackStack()
+                            }
                         })
                     }
                     composable("register") { RegisterScreen(authVm, onDone = { nav.popBackStack() }) }
