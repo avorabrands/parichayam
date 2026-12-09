@@ -6,3 +6,7 @@ functions/.env*
 functions/service-account*.json
 *-debug.log
 node_modules/
+# Built from ../docs/*.html at deploy time
+hosting/
+# Firebase CLI deploy cache
+.firebase/

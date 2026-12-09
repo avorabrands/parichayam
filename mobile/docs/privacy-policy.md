@@ -1,6 +1,6 @@
 # Privacy Policy — Parichayam Cafe & Restaurant
 
-Last updated: 8 December 2026
+Last updated: 9 December 2026
 
 Parichayam Cafe & Restaurant ("Parichayam", "we") runs this app so you can browse our menu, order food, book tables and contact us. This policy explains what we collect and why.
 
