@@ -107,7 +107,7 @@ fun ExploreScreen(vm: MenuViewModel, focusSearch: Boolean, onOpenItem: (String) 
                     leadingIcon = { Icon(Icons.Outlined.Tune, null, Modifier.size(18.dp)) },
                     trailingIcon = { Icon(Icons.Outlined.KeyboardArrowDown, null, Modifier.size(18.dp)) },
                     shape = RoundedCornerShape(10.dp),
-                    colors = FilterChipDefaults.filterChipColors(containerColor = Color.White, labelColor = Ink, selectedContainerColor = GreenTint, selectedLabelColor = Forest,
+                    colors = FilterChipDefaults.filterChipColors(containerColor = CardColor, labelColor = Ink, selectedContainerColor = GreenTint, selectedLabelColor = Forest,
                         iconColor = Ink, selectedLeadingIconColor = Forest, selectedTrailingIconColor = Forest),
                     border = FilterChipDefaults.filterChipBorder(enabled = true, selected = n > 0, borderColor = Hairline, selectedBorderColor = Forest, selectedBorderWidth = 1.dp),
                     modifier = Modifier.height(38.dp),
@@ -119,7 +119,7 @@ fun ExploreScreen(vm: MenuViewModel, focusSearch: Boolean, onOpenItem: (String) 
                     label = { Text("Bestseller") },
                     leadingIcon = { Icon(Icons.Outlined.Star, null, Modifier.size(16.dp), tint = Gold) },
                     shape = RoundedCornerShape(10.dp),
-                    colors = FilterChipDefaults.filterChipColors(containerColor = Color.White, labelColor = Ink, selectedContainerColor = GreenTint, selectedLabelColor = Forest),
+                    colors = FilterChipDefaults.filterChipColors(containerColor = CardColor, labelColor = Ink, selectedContainerColor = GreenTint, selectedLabelColor = Forest),
                     border = FilterChipDefaults.filterChipBorder(enabled = true, selected = extras.bestseller, borderColor = Hairline, selectedBorderColor = Forest, selectedBorderWidth = 1.dp),
                     modifier = Modifier.height(38.dp),
                 )
@@ -130,7 +130,7 @@ fun ExploreScreen(vm: MenuViewModel, focusSearch: Boolean, onOpenItem: (String) 
                     leadingIcon = when (f) { MenuFilter.VEG -> { { VegMark(true, 13.dp) } }; MenuFilter.NON_VEG -> { { VegMark(false, 13.dp) } }; else -> null },
                     shape = RoundedCornerShape(10.dp),
                     colors = FilterChipDefaults.filterChipColors(
-                        containerColor = Color.White, labelColor = Ink,
+                        containerColor = CardColor, labelColor = Ink,
                         selectedContainerColor = GreenTint, selectedLabelColor = Forest,
                     ),
                     border = FilterChipDefaults.filterChipBorder(enabled = true, selected = f == filter, borderColor = Hairline, selectedBorderColor = Forest, selectedBorderWidth = 1.dp),
@@ -174,7 +174,7 @@ fun ExploreScreen(vm: MenuViewModel, focusSearch: Boolean, onOpenItem: (String) 
                         }
                     } else sections.forEach { (title, group) ->
                         stickyHeader(key = "h-$title") {
-                            Row(Modifier.fillMaxWidth().background(Color.White).padding(top = 14.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Row(Modifier.fillMaxWidth().background(CardColor).padding(top = 14.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold)
                                 Spacer(Modifier.width(8.dp))
                                 Text("${group.size}", style = MaterialTheme.typography.titleSmall, color = Muted)
@@ -185,9 +185,10 @@ fun ExploreScreen(vm: MenuViewModel, focusSearch: Boolean, onOpenItem: (String) 
                         }
                     }
                 }
+                val darkPill = if (LocalPalette.current.isGreen) ForestDark else Ink
                 if (sections.size > 1) Box(Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = contentPadding.calculateBottomPadding() + 16.dp)) {
                     Surface(
-                        onClick = { menuOpen = true }, color = Ink, contentColor = Color.White, shape = RoundedCornerShape(50),
+                        onClick = { menuOpen = true }, color = darkPill, contentColor = Color.White, shape = RoundedCornerShape(50),
                         shadowElevation = 6.dp,
                     ) {
                         Row(Modifier.padding(horizontal = 18.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -196,7 +197,7 @@ fun ExploreScreen(vm: MenuViewModel, focusSearch: Boolean, onOpenItem: (String) 
                             Text("MENU", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.ExtraBold, letterSpacing = 0.08.em)
                         }
                     }
-                    DropdownMenu(menuOpen, { menuOpen = false }, containerColor = Ink, shape = RoundedCornerShape(16.dp)) {
+                    DropdownMenu(menuOpen, { menuOpen = false }, containerColor = darkPill, shape = RoundedCornerShape(16.dp)) {
                         var index = 0
                         sections.forEach { (title, group) ->
                             val target = index
@@ -243,17 +244,17 @@ fun ItemDetailScreen(vm: MenuViewModel, id: String, onBack: () -> Unit, onGoToCa
                 FoodImage(item.image, item.name, Modifier.fillMaxWidth().aspectRatio(1.1f), grey = !item.available)
                 Box(Modifier.matchParentSize().background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = .35f), Color.Transparent, Color.Transparent))))
                 Row(Modifier.fillMaxWidth().statusBarsPadding().padding(8.dp)) {
-                    FilledIconButton(onClick = onBack, colors = IconButtonDefaults.filledIconButtonColors(containerColor = Color.White, contentColor = Forest)) {
+                    FilledIconButton(onClick = onBack, colors = IconButtonDefaults.filledIconButtonColors(containerColor = CardColor, contentColor = Forest)) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
                     }
                     Spacer(Modifier.weight(1f))
                     val fav = item.id in favs
-                    FilledIconButton(onClick = { vm.toggleFavourite(item.id) }, colors = IconButtonDefaults.filledIconButtonColors(containerColor = Color.White, contentColor = NonVegRed)) {
+                    FilledIconButton(onClick = { vm.toggleFavourite(item.id) }, colors = IconButtonDefaults.filledIconButtonColors(containerColor = CardColor, contentColor = NonVegRed)) {
                         Icon(if (fav) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder, if (fav) "Remove from favourites" else "Add to favourites")
                     }
                 }
             }
-            Column(Modifier.offset(y = (-24).dp).clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)).background(Color.White).padding(20.dp)) {
+            Column(Modifier.offset(y = (-24).dp).clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)).background(CardColor).padding(20.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     VegMark(item.veg, 18.dp); Spacer(Modifier.width(8.dp))
                     Text(if (item.veg) "Vegetarian · ${item.groupLabel}" else "Non-vegetarian · ${item.groupLabel}", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -328,7 +329,7 @@ private fun FiltersSheet(vm: MenuViewModel, matching: Int, onDismiss: () -> Unit
     val sort by vm.sort.collectAsState()
     val filter by vm.filter.collectAsState()
     val extras by vm.extras.collectAsState()
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Color.White, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = CardColor, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).navigationBarsPadding()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Filter and sort", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold, modifier = Modifier.weight(1f))
@@ -384,7 +385,7 @@ private fun SheetChip(label: String, selected: Boolean, dot: Boolean? = null, on
         selected = selected, onClick = onClick, label = { Text(label) },
         leadingIcon = dot?.let { { VegMark(it, 13.dp) } },
         shape = RoundedCornerShape(10.dp),
-        colors = FilterChipDefaults.filterChipColors(containerColor = Color.White, labelColor = Ink, selectedContainerColor = GreenTint, selectedLabelColor = Forest),
+        colors = FilterChipDefaults.filterChipColors(containerColor = CardColor, labelColor = Ink, selectedContainerColor = GreenTint, selectedLabelColor = Forest),
         border = FilterChipDefaults.filterChipBorder(enabled = true, selected = selected, borderColor = Hairline, selectedBorderColor = Forest, selectedBorderWidth = 1.dp),
         modifier = Modifier.height(38.dp),
     )

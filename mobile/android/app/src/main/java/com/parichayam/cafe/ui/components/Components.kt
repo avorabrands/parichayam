@@ -2,6 +2,7 @@
 
 package com.parichayam.cafe.ui.components
 
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
@@ -112,13 +113,13 @@ fun AddToCartControl(item: MenuItem, qty: Int, onAdd: () -> Unit, onQty: (Int) -
     val h = if (compact) 38.dp else 48.dp
     Box(Modifier.width(112.dp).height(h), contentAlignment = Alignment.Center) {
         when {
-            !item.available -> Surface(color = Color.White, shape = RoundedCornerShape(10.dp), border = BorderStroke(1.dp, Hairline), shadowElevation = 2.dp,
+            !item.available -> Surface(color = CardColor, shape = RoundedCornerShape(10.dp), border = BorderStroke(1.dp, Hairline), shadowElevation = 2.dp,
                 modifier = Modifier.fillMaxSize()) {
                 Box(contentAlignment = Alignment.Center) { Text("Sold out", style = MaterialTheme.typography.labelMedium, color = Muted) }
             }
             qty > 0 -> QuantityStepper(qty, onQty, compact = compact, modifier = Modifier.fillMaxWidth().shadow(2.dp, RoundedCornerShape(10.dp)))
             else -> Surface(
-                onClick = onAdd, color = Color.White, contentColor = Forest, shape = RoundedCornerShape(10.dp),
+                onClick = onAdd, color = CardColor, contentColor = Forest, shape = RoundedCornerShape(10.dp),
                 border = BorderStroke(1.dp, Forest.copy(alpha = .35f)), shadowElevation = 2.dp,
                 modifier = Modifier.fillMaxSize().semantics { contentDescription = "Add ${item.name} to cart" },
             ) {
@@ -217,7 +218,7 @@ fun BackTopBar(title: String, onBack: () -> Unit, actions: @Composable RowScope.
         title = { Text(title, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
         actions = actions,
-        colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.White, scrolledContainerColor = Color.White),
+        colors = TopAppBarDefaults.topAppBarColors(containerColor = CardColor, scrolledContainerColor = CardColor),
     )
 }
 
@@ -286,7 +287,7 @@ fun BrandLogo(size: Dp = 44.dp, ring: Color = Forest) {
 fun CartBar(visible: Boolean, count: Int, total: Int, onClick: () -> Unit, modifier: Modifier = Modifier) {
     AnimatedVisibility(visible, enter = slideInVertically { it }, exit = slideOutVertically { it }, modifier = modifier) {
         Surface(
-            onClick = onClick, color = Forest, contentColor = Color.White, shape = RoundedCornerShape(14.dp),
+            onClick = onClick, color = BrandFill, contentColor = OnBrandFill, shape = RoundedCornerShape(14.dp),
             shadowElevation = 8.dp, modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
         ) {
             Row(Modifier.padding(horizontal = 18.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -322,7 +323,7 @@ fun ListRow(icon: ImageVector, title: String, subtitle: String? = null, onClick:
 }
 
 @Composable
-fun Pill(text: String, color: Color, contentColor: Color = Color.White) {
+fun Pill(text: String, color: Color, contentColor: Color = if (color.luminance() > 0.5f) ForestDark else Color.White) {
     Surface(color = color, contentColor = contentColor, shape = CircleShape) {
         Text(text, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
     }
@@ -333,10 +334,11 @@ fun Pill(text: String, color: Color, contentColor: Color = Color.White) {
 fun LightStatusBarIcons() {
     val view = androidx.compose.ui.platform.LocalView.current
     if (view.isInEditMode) return
+    val green = com.parichayam.cafe.ui.theme.LocalPalette.current.isGreen
     androidx.compose.runtime.DisposableEffect(Unit) {
         val window = view.context.findActivity()?.window
         val controller = window?.let { androidx.core.view.WindowCompat.getInsetsController(it, view) }
         controller?.isAppearanceLightStatusBars = false
-        onDispose { controller?.isAppearanceLightStatusBars = true }
+        onDispose { controller?.isAppearanceLightStatusBars = !green }
     }
 }

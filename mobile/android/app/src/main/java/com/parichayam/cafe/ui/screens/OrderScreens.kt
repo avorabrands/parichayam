@@ -52,7 +52,7 @@ fun OrdersScreen(vm: OrdersViewModel, loggedIn: Boolean, onLogin: () -> Unit, on
             orders!!.isEmpty() -> EmptyState(Icons.Outlined.Receipt, "No orders yet", "Your orders and their live status will appear here.", action = "Order now", onAction = onBrowse)
             else -> LazyColumn(contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = contentPadding.calculateBottomPadding() + 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 items(orders!!, key = { it.id }) { o ->
-                    Card(onClick = { onOpen(o.id) }, colors = CardDefaults.cardColors(containerColor = Color.White)) {
+                    Card(onClick = { onOpen(o.id) }, colors = CardDefaults.cardColors(containerColor = CardColor)) {
                         Column(Modifier.padding(16.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text("#${o.number}", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
@@ -99,7 +99,7 @@ fun TrackingScreen(
         if (o == null) { LoadingBox(Modifier.padding(pad)); return@Scaffold }
         Column(Modifier.padding(pad).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             // Header card
-            Card(colors = CardDefaults.cardColors(containerColor = Forest, contentColor = Color.White), modifier = Modifier.fillMaxWidth()) {
+            Card(colors = CardDefaults.cardColors(containerColor = HeroGreen, contentColor = Color.White), modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(20.dp)) {
                     Text(if (o.status == OrderStatus.AWAITING_PAYMENT) "Waiting for payment" else o.status.label(o.type), style = MaterialTheme.typography.headlineSmall, color = Color.White)
                     Spacer(Modifier.height(4.dp))
@@ -143,7 +143,7 @@ fun TrackingScreen(
             }
 
             // Timeline
-            if (o.status != OrderStatus.AWAITING_PAYMENT) Card(colors = CardDefaults.cardColors(containerColor = Color.White), modifier = Modifier.fillMaxWidth()) {
+            if (o.status != OrderStatus.AWAITING_PAYMENT) Card(colors = CardDefaults.cardColors(containerColor = CardColor), modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp)) {
                     Text("Status", style = MaterialTheme.typography.titleMedium)
                     Spacer(Modifier.height(10.dp))
@@ -169,7 +169,7 @@ fun TrackingScreen(
             }
 
             // Details
-            Card(colors = CardDefaults.cardColors(containerColor = Color.White), modifier = Modifier.fillMaxWidth()) {
+            Card(colors = CardDefaults.cardColors(containerColor = CardColor), modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp)) {
                     Text("Items", style = MaterialTheme.typography.titleMedium)
                     Spacer(Modifier.height(6.dp))
@@ -195,7 +195,7 @@ fun TrackingScreen(
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
-            Card(colors = CardDefaults.cardColors(containerColor = Color.White), modifier = Modifier.fillMaxWidth()) {
+            Card(colors = CardDefaults.cardColors(containerColor = CardColor), modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp)) {
                     if (o.type == OrderType.DELIVERY && o.address != null) {
                         Text("Delivery address", style = MaterialTheme.typography.titleMedium)

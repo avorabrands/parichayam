@@ -52,7 +52,7 @@ import com.parichayam.cafe.util.normalizeIndianMobile
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-private val heroBrush = Brush.radialGradient(listOf(Color(0xFF154530), Forest, ForestDark), radius = 1400f)
+private val heroBrush = Brush.radialGradient(listOf(Color(0xFF154530), BrandForest, ForestDark), radius = 1400f)
 
 @Composable
 fun SplashScreen(onDone: () -> Unit) {

@@ -146,7 +146,7 @@ fun DeliveryMap(
             }
         }
         SmallFloatingActionButton(
-            onClick = { recenter++ }, containerColor = Color.White, contentColor = Forest,
+            onClick = { recenter++ }, containerColor = CardColor, contentColor = Forest,
             modifier = Modifier.align(Alignment.TopEnd).padding(12.dp),
         ) { Icon(Icons.Filled.MyLocation, "Re-centre map", Modifier.size(20.dp)) }
     }
@@ -163,7 +163,7 @@ fun TrackingMapCard(o: Order, rider: RiderLocation?, route: DeliveryRoute?) {
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) { while (true) { delay(10_000); now = System.currentTimeMillis() } }
 
-    Card(colors = CardDefaults.cardColors(containerColor = Color.White), modifier = Modifier.fillMaxWidth()) {
+    Card(colors = CardDefaults.cardColors(containerColor = CardColor), modifier = Modifier.fillMaxWidth()) {
         DeliveryMap(home, riderPos, route?.takeIf { onTheWay }, Modifier.clip(RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp)))
         Column(Modifier.padding(16.dp)) {
             when {

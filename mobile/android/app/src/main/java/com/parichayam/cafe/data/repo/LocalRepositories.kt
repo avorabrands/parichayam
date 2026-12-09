@@ -77,6 +77,11 @@ class FavouritesRepository(private val store: DataStore<Preferences>, scope: Cor
 class PrefsRepository(private val store: DataStore<Preferences>) {
     private val onboarding = booleanPreferencesKey("onboarding_done")
     private val recentSearches = stringPreferencesKey("recent_searches")
+    private val themeKey = stringPreferencesKey("theme")
+
+    /** "WHITE" or "GREEN" (see ui.theme.AppTheme). */
+    val theme: Flow<String> = store.safeData().map { it[themeKey] ?: "WHITE" }
+    suspend fun setTheme(name: String) = store.edit { it[themeKey] = name }
 
     val onboardingDone: Flow<Boolean> = store.safeData().map { it[onboarding] == true }
     val searches: Flow<List<String>> = store.safeData().map { p -> p[recentSearches]?.split("\n")?.filter { it.isNotBlank() } ?: emptyList() }

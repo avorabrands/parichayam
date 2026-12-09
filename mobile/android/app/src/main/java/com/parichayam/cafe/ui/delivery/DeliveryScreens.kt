@@ -98,7 +98,7 @@ fun DeliveryDashboardScreen(vm: DeliveryViewModel, onOpen: (String) -> Unit, onS
     Scaffold(containerColor = Canvas, snackbarHost = { SnackbarHost(host) }, contentWindowInsets = WindowInsets(0)) { pad ->
         LazyColumn(Modifier.padding(pad).fillMaxSize(), contentPadding = PaddingValues(bottom = 32.dp)) {
             item {
-                Column(Modifier.fillMaxWidth().background(Forest).statusBarsPadding().padding(start = 20.dp, end = 8.dp, top = 12.dp, bottom = 56.dp)) {
+                Column(Modifier.fillMaxWidth().background(HeroGreen).statusBarsPadding().padding(start = 20.dp, end = 8.dp, top = 12.dp, bottom = 56.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text("Hi, ${profile?.name?.substringBefore(' ')?.ifBlank { null } ?: "there"}", style = MaterialTheme.typography.headlineSmall, color = Color.White)
@@ -141,7 +141,7 @@ fun DeliveryDashboardScreen(vm: DeliveryViewModel, onOpen: (String) -> Unit, onS
             if (!today.isNullOrEmpty()) {
                 item { SectionTitle("Delivered today", Modifier) }
                 items(today!!, key = { "t" + it.id }) { o ->
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).clip(RoundedCornerShape(14.dp)).background(Color.White).padding(14.dp),
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).clip(RoundedCornerShape(14.dp)).background(CardColor).padding(14.dp),
                         verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Outlined.CheckCircle, null, tint = VegGreen)
                         Spacer(Modifier.width(10.dp))
@@ -163,7 +163,7 @@ fun DeliveryDashboardScreen(vm: DeliveryViewModel, onOpen: (String) -> Unit, onS
         dismissButton = { TextButton(onClick = { confirmLogout = false }) { Text("Cancel") } },
     )
     if (loggingOut) androidx.compose.ui.window.Dialog(onDismissRequest = {}) {
-        Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp), color = Color.White) {
+        Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp), color = CardColor) {
             Row(Modifier.padding(horizontal = 24.dp, vertical = 20.dp), verticalAlignment = Alignment.CenterVertically) {
                 CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.5.dp, color = Forest)
                 Spacer(Modifier.width(16.dp))
@@ -175,7 +175,7 @@ fun DeliveryDashboardScreen(vm: DeliveryViewModel, onOpen: (String) -> Unit, onS
 
 @Composable
 private fun Stat(label: String, value: String, modifier: Modifier) {
-    Card(colors = CardDefaults.cardColors(containerColor = Color.White), elevation = CardDefaults.cardElevation(2.dp), modifier = modifier) {
+    Card(colors = CardDefaults.cardColors(containerColor = CardColor), elevation = CardDefaults.cardElevation(2.dp), modifier = modifier) {
         Column(Modifier.padding(horizontal = 12.dp, vertical = 14.dp)) {
             Text(value, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
@@ -208,7 +208,7 @@ private fun PaymentTag(o: Order) {
 
 @Composable
 private fun JobCard(o: Order, modifier: Modifier, onClick: () -> Unit, action: @Composable () -> Unit) {
-    Card(onClick = onClick, colors = CardDefaults.cardColors(containerColor = Color.White), modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
+    Card(onClick = onClick, colors = CardDefaults.cardColors(containerColor = CardColor), modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("#${o.number}", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
@@ -280,7 +280,7 @@ fun DeliveryOrderScreen(vm: DeliveryViewModel, orderId: String, onBack: () -> Un
             DeliveryMap(home, rider?.takeIf { onTrip }?.let { LatLng(it.lat, it.lng) }, route?.takeIf { onTrip }, height = 240.dp)
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 // Status + payment
-                Card(colors = CardDefaults.cardColors(containerColor = Color.White), modifier = Modifier.fillMaxWidth()) {
+                Card(colors = CardDefaults.cardColors(containerColor = CardColor), modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(o.statusText(), style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
@@ -302,7 +302,7 @@ fun DeliveryOrderScreen(vm: DeliveryViewModel, orderId: String, onBack: () -> Un
                     }
                 }
                 // Customer
-                Card(colors = CardDefaults.cardColors(containerColor = Color.White), modifier = Modifier.fillMaxWidth()) {
+                Card(colors = CardDefaults.cardColors(containerColor = CardColor), modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text("Deliver to", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Text(o.address?.name?.ifBlank { null } ?: o.customerName, style = MaterialTheme.typography.titleMedium)
@@ -318,14 +318,14 @@ fun DeliveryOrderScreen(vm: DeliveryViewModel, orderId: String, onBack: () -> Un
                                 Icon(Icons.Outlined.Call, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Call")
                             }
                             Button(onClick = { home?.let { context.navigateTo(it.latitude, it.longitude) } }, modifier = Modifier.weight(1f), enabled = home != null,
-                                colors = ButtonDefaults.buttonColors(containerColor = Forest)) {
+                                colors = ButtonDefaults.buttonColors(containerColor = BrandFill, contentColor = OnBrandFill)) {
                                 Icon(Icons.Outlined.Navigation, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Navigate")
                             }
                         }
                     }
                 }
                 // Items
-                Card(colors = CardDefaults.cardColors(containerColor = Color.White), modifier = Modifier.fillMaxWidth()) {
+                Card(colors = CardDefaults.cardColors(containerColor = CardColor), modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(16.dp)) {
                         Text("Items (${o.itemCount})", style = MaterialTheme.typography.titleMedium)
                         Spacer(Modifier.height(6.dp))

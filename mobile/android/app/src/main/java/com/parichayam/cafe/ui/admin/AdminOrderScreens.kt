@@ -68,7 +68,7 @@ private fun NewOrderAlert(orders: List<Order>?) {
 
 @Composable
 private fun StatCard(label: String, value: String, modifier: Modifier, highlight: Boolean = false) {
-    Card(modifier, colors = CardDefaults.cardColors(containerColor = if (highlight) Forest else MaterialTheme.colorScheme.surfaceContainerLowest,
+    Card(modifier, colors = CardDefaults.cardColors(containerColor = if (highlight) HeroGreen else MaterialTheme.colorScheme.surfaceContainerLowest,
         contentColor = if (highlight) Color.White else MaterialTheme.colorScheme.onSurface)) {
         Column(Modifier.padding(14.dp)) {
             Text(value, style = MaterialTheme.typography.headlineSmall, color = if (highlight) GoldLight else MaterialTheme.colorScheme.primary, maxLines = 1)
@@ -273,7 +273,7 @@ fun AdminOrderDetailScreen(vm: AdminViewModel, orderId: String, onBack: () -> Un
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Pill(o.status.label(o.type), statusColor(o.status)); Spacer(Modifier.width(8.dp)); Pill(o.type.label, ForestSoft)
             }
-            Card(colors = CardDefaults.cardColors(containerColor = Color.White), modifier = Modifier.fillMaxWidth()) {
+            Card(colors = CardDefaults.cardColors(containerColor = CardColor), modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text("Customer", style = MaterialTheme.typography.titleMedium)
                     Text(o.customerName, style = MaterialTheme.typography.bodyLarge)
@@ -287,7 +287,7 @@ fun AdminOrderDetailScreen(vm: AdminViewModel, orderId: String, onBack: () -> Un
                     } else Text("Pickup: " + (o.pickupTime?.takeIf { it != "ASAP" }?.let { prettyTime(it) } ?: "as soon as ready"))
                 }
             }
-            Card(colors = CardDefaults.cardColors(containerColor = Color.White), modifier = Modifier.fillMaxWidth()) {
+            Card(colors = CardDefaults.cardColors(containerColor = CardColor), modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp)) {
                     Text("Items", style = MaterialTheme.typography.titleMedium)
                     o.lines.forEach { l ->
@@ -303,7 +303,7 @@ fun AdminOrderDetailScreen(vm: AdminViewModel, orderId: String, onBack: () -> Un
                     Text(if (o.paymentMethod == PaymentMethod.ONLINE) "Online payment · ${o.paymentStatus.label}" else if (o.type == OrderType.DELIVERY) "Cash on delivery" else "Pay at pickup", style = MaterialTheme.typography.bodySmall)
                 }
             }
-            Card(colors = CardDefaults.cardColors(containerColor = Color.White), modifier = Modifier.fillMaxWidth()) {
+            Card(colors = CardDefaults.cardColors(containerColor = CardColor), modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp)) {
                     Text("History", style = MaterialTheme.typography.titleMedium)
                     o.timeline.forEach { e -> Text("${formatTime(e.at)} — ${e.status.label(o.type)}" + if (e.note.isNotBlank()) " (${e.note})" else "", style = MaterialTheme.typography.bodySmall) }
@@ -338,7 +338,7 @@ private fun LiveSharingCard(o: Order) {
     }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(sharingThis) { while (sharingThis) { now = System.currentTimeMillis(); kotlinx.coroutines.delay(5_000) } }
-    Card(colors = CardDefaults.cardColors(containerColor = if (sharingThis) GreenTint else Color.White), modifier = Modifier.fillMaxWidth()) {
+    Card(colors = CardDefaults.cardColors(containerColor = if (sharingThis) GreenTint else CardColor), modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Outlined.MyLocation, null, tint = Forest)
@@ -380,7 +380,7 @@ fun AdminRatingsScreen(vm: AdminViewModel, onBack: () -> Unit, onOpenOrder: (Str
             else -> androidx.compose.foundation.lazy.LazyColumn(Modifier.padding(pad), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 item {
                     val avg = list.map { it.rating }.average()
-                    Card(colors = CardDefaults.cardColors(containerColor = Color.White), modifier = Modifier.fillMaxWidth()) {
+                    Card(colors = CardDefaults.cardColors(containerColor = CardColor), modifier = Modifier.fillMaxWidth()) {
                         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.width(110.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                                 Text("%.1f".format(avg), style = MaterialTheme.typography.displaySmall)
@@ -406,7 +406,7 @@ fun AdminRatingsScreen(vm: AdminViewModel, onBack: () -> Unit, onOpenOrder: (Str
                 }
                 items(list.size) { i ->
                     val r = list[i]
-                    Card(onClick = { onOpenOrder(r.orderId) }, colors = CardDefaults.cardColors(containerColor = Color.White), modifier = Modifier.fillMaxWidth()) {
+                    Card(onClick = { onOpenOrder(r.orderId) }, colors = CardDefaults.cardColors(containerColor = CardColor), modifier = Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Stars(r.rating, 18)
@@ -440,7 +440,7 @@ private fun RiderCard(vm: AdminViewModel, o: Order) {
     val busy by vm.busy.collectAsState()
     var picking by remember { mutableStateOf(false) }
     val canChange = o.status in listOf(OrderStatus.PLACED, OrderStatus.CONFIRMED, OrderStatus.PREPARING)
-    Card(colors = CardDefaults.cardColors(containerColor = Color.White), modifier = Modifier.fillMaxWidth()) {
+    Card(colors = CardDefaults.cardColors(containerColor = CardColor), modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp)) {
             Text("Delivery partner", style = MaterialTheme.typography.titleMedium)
             Spacer(Modifier.height(8.dp))
@@ -508,7 +508,7 @@ fun AdminPartnersScreen(vm: AdminViewModel, onBack: () -> Unit) {
     AdminErrorSnackbar(vm, host)
     Scaffold(
         containerColor = Canvas, topBar = { BackTopBar("Delivery partners", onBack) }, snackbarHost = { SnackbarHost(host) },
-        floatingActionButton = { ExtendedFloatingActionButton(onClick = { adding = true }, containerColor = Forest, contentColor = Color.White,
+        floatingActionButton = { ExtendedFloatingActionButton(onClick = { adding = true }, containerColor = BrandFill, contentColor = OnBrandFill,
             icon = { Icon(Icons.Outlined.PersonAdd, null) }, text = { Text("Add partner") }) },
     ) { pad ->
         val list = partners
@@ -518,7 +518,7 @@ fun AdminPartnersScreen(vm: AdminViewModel, onBack: () -> Unit) {
             else -> LazyColumn(Modifier.padding(pad), contentPadding = PaddingValues(16.dp, 16.dp, 16.dp, 96.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 item { Text("They log in with their mobile number and OTP. Removing someone signs them out of the delivery dashboard.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 items(list, key = { it.uid }) { p ->
-                    Card(colors = CardDefaults.cardColors(containerColor = Color.White), modifier = Modifier.fillMaxWidth()) {
+                    Card(colors = CardDefaults.cardColors(containerColor = CardColor), modifier = Modifier.fillMaxWidth()) {
                         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                             Box(Modifier.size(44.dp).background(GreenTint, androidx.compose.foundation.shape.CircleShape), contentAlignment = Alignment.Center) {
                                 Text(p.name.take(1).uppercase(), color = Forest, style = MaterialTheme.typography.titleMedium)

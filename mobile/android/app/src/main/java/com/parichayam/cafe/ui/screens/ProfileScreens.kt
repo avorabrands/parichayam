@@ -2,6 +2,12 @@
 
 package com.parichayam.cafe.ui.screens
 
+import com.parichayam.cafe.ui.theme.AppTheme
+import com.parichayam.cafe.ui.theme.LocalThemeController
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.RadioButton
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
 import android.Manifest
 import android.annotation.SuppressLint
 import android.content.pm.PackageManager
@@ -66,7 +72,7 @@ fun ProfileScreen(
     var deleteError by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).verticalScroll(rememberScrollState()).padding(bottom = contentPadding.calculateBottomPadding())) {
-        Box(Modifier.fillMaxWidth().background(Color.White).statusBarsPadding().padding(horizontal = 16.dp, vertical = 18.dp)) {
+        Box(Modifier.fillMaxWidth().background(CardColor).statusBarsPadding().padding(horizontal = 16.dp, vertical = 18.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 ProfileAvatar(profile, 60.dp, Modifier.clip(RoundedCornerShape(50)).clickableNoRipple { if (user != null) onEditProfile() })
                 Spacer(Modifier.width(16.dp))
@@ -105,6 +111,8 @@ fun ProfileScreen(
             ListRow(Icons.Outlined.Notifications, "Notifications", null, { onNavigate("notifications") })
             ListRow(Icons.Outlined.EventSeat, "My bookings", null, { onNavigate("my_bookings") })
         }
+        section("Theme")
+        ThemePicker()
         section("Restaurant")
         ListRow(Icons.Outlined.Celebration, "Book a table or party", RestaurantInfo.PARTY_HALL, { onNavigate("booking") })
         ListRow(Icons.Outlined.Call, "Contact restaurant", "${RestaurantInfo.PHONE_1} · ${RestaurantInfo.PHONE_2}", { context.dial(RestaurantInfo.PHONE_1) })
@@ -193,12 +201,12 @@ fun MyProfileScreen(
             Box(Modifier.align(Alignment.CenterHorizontally)) {
                 ProfileAvatar(profile, 112.dp, Modifier.clip(RoundedCornerShape(50)).clickableNoRipple { if (!uploading) { if (profile?.photoUrl.isNullOrBlank()) pick() else photoMenu = true } })
                 if (uploading) Box(Modifier.size(112.dp).clip(RoundedCornerShape(50)).background(Color.Black.copy(alpha = .35f)), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(color = Color.White, strokeWidth = 3.dp)
+                    CircularProgressIndicator(color = OnBrandFill, strokeWidth = 3.dp)
                 }
                 Surface(
                     onClick = { if (!uploading) { if (profile?.photoUrl.isNullOrBlank()) pick() else photoMenu = true } },
-                    shape = RoundedCornerShape(50), color = Forest, contentColor = Color.White, shadowElevation = 3.dp,
-                    border = androidx.compose.foundation.BorderStroke(2.dp, Color.White),
+                    shape = RoundedCornerShape(50), color = BrandFill, contentColor = OnBrandFill, shadowElevation = 3.dp,
+                    border = androidx.compose.foundation.BorderStroke(2.dp, CardColor),
                     modifier = Modifier.align(Alignment.BottomEnd).size(36.dp),
                 ) { Box(contentAlignment = Alignment.Center) { Icon(Icons.Outlined.PhotoCamera, "Change photo", Modifier.size(18.dp)) } }
                 DropdownMenu(photoMenu, { photoMenu = false }) {
@@ -529,5 +537,43 @@ fun LegalScreen(doc: String, onBack: () -> Unit) {
     val (title, body) = if (doc == "terms") "Terms & conditions" to LegalText.TERMS else "Privacy policy" to LegalText.PRIVACY
     Scaffold(topBar = { BackTopBar(title, onBack) }) { pad ->
         Text(body, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(pad).verticalScroll(rememberScrollState()).padding(20.dp))
+    }
+}
+
+/** White / Green theme choice; saved on this phone and applied straight away. */
+@Composable
+private fun ThemePicker() {
+    val controller = LocalThemeController.current
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        AppTheme.entries.forEach { t ->
+            val selected = controller.theme == t
+            val (page, card, dot) = if (t == AppTheme.GREEN) Triple(BrandForest, androidx.compose.ui.graphics.Color(0xFF174A34), Gold)
+                else Triple(androidx.compose.ui.graphics.Color(0xFFF6F7F6), androidx.compose.ui.graphics.Color.White, BrandForest)
+            Surface(
+                onClick = { controller.set(t) }, shape = RoundedCornerShape(14.dp), color = CardColor,
+                border = androidx.compose.foundation.BorderStroke(if (selected) 2.dp else 1.dp, if (selected) Forest else Hairline),
+                modifier = Modifier.weight(1f).semantics { this.selected = selected },
+            ) {
+                Column(Modifier.padding(10.dp)) {
+                    // Mini preview of the theme
+                    Box(Modifier.fillMaxWidth().height(64.dp).clip(RoundedCornerShape(10.dp)).background(page).padding(8.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                            Box(Modifier.fillMaxWidth().height(14.dp).clip(RoundedCornerShape(4.dp)).background(card))
+                            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                Box(Modifier.weight(1f).height(22.dp).clip(RoundedCornerShape(4.dp)).background(card))
+                                Box(Modifier.weight(1f).height(22.dp).clip(RoundedCornerShape(4.dp)).background(card))
+                            }
+                        }
+                        Box(Modifier.align(Alignment.BottomEnd).size(12.dp).clip(CircleShape).background(dot))
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(selected = selected, onClick = { controller.set(t) }, modifier = Modifier.size(28.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(t.label, style = MaterialTheme.typography.titleSmall)
+                    }
+                }
+            }
+        }
     }
 }

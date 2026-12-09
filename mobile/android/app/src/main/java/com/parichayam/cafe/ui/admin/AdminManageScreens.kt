@@ -412,7 +412,7 @@ fun AdminReportsScreen(vm: AdminViewModel, onBack: () -> Unit) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { ranges.forEach { r -> FilterChip(range == r, { range = r }, label = { Text(r) }) } }
             val r = report
             if (r == null) { if (busy == "report") LoadingBox() else Text("No data.", color = MaterialTheme.colorScheme.onSurfaceVariant); return@Column }
-            Card(colors = CardDefaults.cardColors(containerColor = Forest)) {
+            Card(colors = CardDefaults.cardColors(containerColor = HeroGreen)) {
                 Column(Modifier.padding(18.dp)) {
                     Text(rupees(r.revenue), style = MaterialTheme.typography.headlineMedium, color = GoldLight)
                     Text("Revenue · ${r.orders} orders · avg ${rupees(r.averageOrder)}", color = androidx.compose.ui.graphics.Color.White)

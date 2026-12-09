@@ -74,7 +74,7 @@ fun HomeScreen(
     }
 
     Box(Modifier.fillMaxSize()) {
-    LazyColumn(Modifier.fillMaxSize().background(Color.White), contentPadding = contentPadding) {
+    LazyColumn(Modifier.fillMaxSize().background(CardColor), contentPadding = contentPadding) {
         // Header: location, cart, search, delivery/takeaway switch.
         item {
             Column(Modifier.fillMaxWidth().statusBarsPadding().padding(start = 16.dp, end = 8.dp, top = 10.dp)) {
@@ -87,14 +87,14 @@ fun HomeScreen(
                         Text("Angallu, near MITS College, Madanapalle", style = MaterialTheme.typography.bodySmall, color = Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     IconButton(onClick = onCart) {
-                        BadgedBox(badge = { if (cart.count > 0) Badge(containerColor = Forest, contentColor = Color.White) { Text("${cart.count}") } }) {
+                        BadgedBox(badge = { if (cart.count > 0) Badge(containerColor = BrandFill, contentColor = OnBrandFill) { Text("${cart.count}") } }) {
                             Icon(Icons.Outlined.ShoppingBag, "Cart", tint = Ink)
                         }
                     }
                 }
                 Spacer(Modifier.height(12.dp))
                 Surface(
-                    onClick = onSearch, shape = RoundedCornerShape(14.dp), color = Color.White,
+                    onClick = onSearch, shape = RoundedCornerShape(14.dp), color = CardColor,
                     border = BorderStroke(1.dp, Hairline), shadowElevation = 3.dp,
                     modifier = Modifier.fillMaxWidth().padding(end = 8.dp).height(52.dp),
                 ) {
@@ -135,7 +135,7 @@ fun HomeScreen(
                         Spacer(Modifier.height(4.dp))
                         Text(b.subtitle, style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = .85f), maxLines = 3)
                         Spacer(Modifier.height(10.dp))
-                        Surface(color = Color.White, contentColor = Forest, shape = RoundedCornerShape(8.dp)) {
+                        Surface(color = CardColor, contentColor = Forest, shape = RoundedCornerShape(8.dp)) {
                             Text("Explore", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp))
                         }
                     }
@@ -217,13 +217,13 @@ fun HomeScreen(
         }
     }
     // Keep the status bar readable over scrolled content.
-    Box(Modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars).background(Color.White))
+    Box(Modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars).background(CardColor))
     }
 }
 
 @Composable
 private fun QuickFilter(label: String, dot: Color?, onClick: () -> Unit) {
-    Surface(onClick = onClick, shape = RoundedCornerShape(10.dp), color = Color.White, border = BorderStroke(1.dp, Hairline), shadowElevation = 1.dp) {
+    Surface(onClick = onClick, shape = RoundedCornerShape(10.dp), color = CardColor, border = BorderStroke(1.dp, Hairline), shadowElevation = 1.dp) {
         Row(Modifier.padding(horizontal = 14.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
             if (dot != null) { VegMark(dot == VegGreen, 13.dp); Spacer(Modifier.width(6.dp)) }
             Text(label, style = MaterialTheme.typography.labelLarge)
@@ -237,7 +237,7 @@ fun trimKm(v: Double): String = if (v % 1.0 == 0.0) v.toInt().toString() else "%
 private fun ModeChip(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, sub: String, selected: Boolean, enabled: Boolean, modifier: Modifier, onClick: () -> Unit) {
     Surface(
         onClick = onClick, enabled = enabled, shape = RoundedCornerShape(11.dp),
-        color = if (selected) Color.White else Color.Transparent,
+        color = if (selected) CardColor else Color.Transparent,
         contentColor = if (selected) Forest else Muted,
         shadowElevation = if (selected) 2.dp else 0.dp,
         modifier = modifier,

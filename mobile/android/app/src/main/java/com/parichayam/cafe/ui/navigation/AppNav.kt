@@ -1,5 +1,6 @@
 package com.parichayam.cafe.ui.navigation
 
+import com.parichayam.cafe.ui.theme.CardColor
 import androidx.compose.material3.NavigationBarItemDefaults
 
 import androidx.compose.material3.HorizontalDivider
@@ -118,7 +119,7 @@ fun AppRoot(container: AppContainer, pendingIntent: MutableStateFlow<Intent?>) {
             bottomBar = {
                 if (showTabs) Column {
                     HorizontalDivider(color = com.parichayam.cafe.ui.theme.Hairline)
-                    NavigationBar(containerColor = Color.White, tonalElevation = 0.dp) {
+                    NavigationBar(containerColor = CardColor, tonalElevation = 0.dp) {
                     TABS.forEach { t ->
                         val sel = baseRoute == t.route
                         NavigationBarItem(

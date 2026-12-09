@@ -17,6 +17,14 @@ import com.google.android.play.core.install.model.UpdateAvailability
 import com.parichayam.cafe.payment.PaymentManager
 import com.parichayam.cafe.ui.navigation.AppRoot
 import com.parichayam.cafe.ui.theme.ParichayamTheme
+import com.parichayam.cafe.ui.theme.AppTheme
+import com.parichayam.cafe.ui.theme.ThemeController
+import com.parichayam.cafe.ui.theme.LocalThemeController
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import com.razorpay.PaymentData
 import com.razorpay.PaymentResultWithDataListener
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -32,13 +40,22 @@ class MainActivity : ComponentActivity(), PaymentResultWithDataListener {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
-        // White UI: dark status/navigation icons even when the phone is in dark mode.
+        // Status/navigation icon colours follow the app theme (set in ParichayamTheme), not the phone's dark mode.
         val bars = SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
         enableEdgeToEdge(statusBarStyle = bars, navigationBarStyle = bars)
         super.onCreate(savedInstanceState)
         if (savedInstanceState == null) intent?.takeIf { it.hasExtra("orderId") || it.hasExtra("target") }?.let { pendingIntent.value = it }
         val container = (application as ParichayamApp).container
-        setContent { ParichayamTheme { AppRoot(container, pendingIntent) } }
+        // Read the saved theme once before drawing so a Green user never sees a white flash.
+        val savedTheme = runCatching { kotlinx.coroutines.runBlocking { container.prefs.theme.first() } }.getOrDefault("WHITE")
+        setContent {
+            val name by container.prefs.theme.collectAsState(initial = savedTheme)
+            val theme = AppTheme.entries.firstOrNull { it.name == name } ?: AppTheme.WHITE
+            val controller = ThemeController(theme) { t -> container.appScope.launch { container.prefs.setTheme(t.name) } }
+            CompositionLocalProvider(LocalThemeController provides controller) {
+                ParichayamTheme(theme) { AppRoot(container, pendingIntent) }
+            }
+        }
         checkForUpdate()
     }
 
