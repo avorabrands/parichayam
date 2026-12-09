@@ -2,6 +2,11 @@
 
 package com.parichayam.cafe.ui.screens
 
+import kotlinx.coroutines.launch
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.MyLocation
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -49,8 +54,46 @@ fun HomeScreen(
     onBanner: (String) -> Unit,
     onSeeAll: () -> Unit,
     contentPadding: PaddingValues,
+    addresses: List<Address> = emptyList(),
+    onPickAddress: (Address) -> Unit = {},
+    onAddAddress: () -> Unit = {},
 ) {
     val items by vm.items.collectAsState()
+    // ---- Delivery location: ask on app open, fall back to the last one, let the customer change it.
+    val location by vm.location.collectAsState()
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val scope = rememberCoroutineScope()
+    var locating by remember { mutableStateOf(false) }
+    var locationError by remember { mutableStateOf<String?>(null) }
+    var showPicker by remember { mutableStateOf(false) }
+    fun fetchLocation(fromPicker: Boolean) {
+        scope.launch {
+            locating = true; locationError = null
+            val found = com.parichayam.cafe.data.repo.LocationLookup.current(context)
+            if (found != null) { vm.setLocation(found); if (fromPicker) showPicker = false }
+            else if (fromPicker) locationError = "Couldn't get your location. Turn on GPS (Location) and try again."
+            locating = false
+        }
+    }
+    var askedFromPicker by remember { mutableStateOf(false) }
+    val permissionLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions()
+    ) { granted ->
+        if (granted.values.any { it }) fetchLocation(askedFromPicker)
+        else if (askedFromPicker) locationError = "Location permission is off. Pick a saved address or allow location in Settings."
+        // Cancelled on app open: keep showing the previous location.
+    }
+    LaunchedEffect(Unit) {
+        if (!vm.autoLocateDone) {
+            vm.autoLocateDone = true
+            if (com.parichayam.cafe.data.repo.LocationLookup.hasPermission(context)) fetchLocation(false)
+            else { askedFromPicker = false; permissionLauncher.launch(com.parichayam.cafe.data.repo.LocationLookup.PERMISSIONS) }
+        }
+    }
+    fun useCurrent() {
+        if (com.parichayam.cafe.data.repo.LocationLookup.hasPermission(context)) fetchLocation(true)
+        else { askedFromPicker = true; permissionLauncher.launch(com.parichayam.cafe.data.repo.LocationLookup.PERMISSIONS) }
+    }
     val qty by vm.quantities.collectAsState()
     val cart by vm.cart.collectAsState()
     val banners by vm.banners.collectAsState()
@@ -73,6 +116,16 @@ fun HomeScreen(
         }
     }
 
+    if (showPicker) LocationPickerSheet(
+        current = location, addresses = addresses, locating = locating, error = locationError,
+        onUseCurrent = { useCurrent() },
+        onPick = { a ->
+            vm.setLocation(SavedLocation(a.label, a.oneLine, a.lat, a.lng, a.id)); onPickAddress(a); showPicker = false
+        },
+        onAdd = { showPicker = false; onAddAddress() },
+        onDismiss = { showPicker = false },
+    )
+
     Box(Modifier.fillMaxSize()) {
     LazyColumn(Modifier.fillMaxSize().background(CardColor), contentPadding = contentPadding) {
         // Header: location, cart, search, delivery/takeaway switch.
@@ -84,7 +137,24 @@ fun HomeScreen(
                     Column(Modifier.weight(1f)) {
                         Text(if (userName.isNullOrBlank()) "Parichayam Cafe" else "Hi, ${userName.substringBefore(' ')}",
                             style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text("Angallu, near MITS College, Madanapalle", style = MaterialTheme.typography.bodySmall, color = Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Row(
+                            Modifier.clip(RoundedCornerShape(6.dp)).clickable { locationError = null; showPicker = true }.padding(vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            val loc = location
+                            val label = when {
+                                locating && loc == null -> "Finding your location…"
+                                loc == null -> "Select your delivery location"
+                                else -> loc.title
+                            }
+                            Text(label, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = Ink, maxLines = 1)
+                            if (loc != null && loc.detail.isNotBlank() && loc.detail != loc.title) {
+                                Text(" · " + loc.detail, style = MaterialTheme.typography.bodySmall, color = Muted, maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                            }
+                            if (locating && loc != null) { Spacer(Modifier.width(6.dp)); CircularProgressIndicator(Modifier.size(12.dp), strokeWidth = 1.5.dp, color = Forest) }
+                            Icon(Icons.Filled.KeyboardArrowDown, "Change location", tint = Forest, modifier = Modifier.size(20.dp))
+                        }
                     }
                     IconButton(onClick = onCart) {
                         BadgedBox(badge = { if (cart.count > 0) Badge(containerColor = BrandFill, contentColor = OnBrandFill) { Text("${cart.count}") } }) {
@@ -284,4 +354,67 @@ private fun clock(t: java.time.LocalTime): String {
     val h = if (t.hour % 12 == 0) 12 else t.hour % 12
     val ap = if (t.hour < 12) "am" else "pm"
     return if (t.minute == 0) "$h $ap" else "$h:%02d $ap".format(t.minute)
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun LocationPickerSheet(
+    current: SavedLocation?, addresses: List<Address>, locating: Boolean, error: String?,
+    onUseCurrent: () -> Unit, onPick: (Address) -> Unit, onAdd: () -> Unit, onDismiss: () -> Unit,
+) {
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = CardColor) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 24.dp).navigationBarsPadding()) {
+            Text("Choose delivery location", style = MaterialTheme.typography.titleLarge)
+            if (current != null) {
+                Spacer(Modifier.height(4.dp))
+                Text("Now: ${current.title}${if (current.detail.isNotBlank() && current.detail != current.title) " · " + current.detail else ""}",
+                    style = MaterialTheme.typography.bodySmall, color = Muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+            Spacer(Modifier.height(14.dp))
+            Surface(onClick = onUseCurrent, enabled = !locating, shape = RoundedCornerShape(14.dp), color = GreenTint, contentColor = Forest, modifier = Modifier.fillMaxWidth()) {
+                Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (locating) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp, color = Forest)
+                    else Icon(Icons.Filled.MyLocation, null)
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(if (locating) "Finding your location…" else "Use my current location", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                        Text("Uses your phone's GPS", style = MaterialTheme.typography.bodySmall, color = Muted)
+                    }
+                }
+            }
+            if (error != null) {
+                Spacer(Modifier.height(8.dp))
+                Text(error, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                if (error.contains("Settings")) {
+                    val ctx = androidx.compose.ui.platform.LocalContext.current
+                    TextButton(onClick = {
+                        ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                            android.net.Uri.fromParts("package", ctx.packageName, null)))
+                    }) { Text("Open settings", color = Forest, fontWeight = FontWeight.SemiBold) }
+                }
+            }
+            if (addresses.isNotEmpty()) {
+                Spacer(Modifier.height(18.dp))
+                Text("Saved addresses", style = MaterialTheme.typography.titleMedium)
+                addresses.forEach { a ->
+                    val selected = current?.addressId == a.id
+                    Row(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { onPick(a) }.padding(vertical = 12.dp, horizontal = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(Icons.Filled.LocationOn, null, tint = if (selected) Forest else Muted)
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(a.label, style = MaterialTheme.typography.titleSmall, color = Ink)
+                            Text(a.oneLine, style = MaterialTheme.typography.bodySmall, color = Muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        }
+                        if (selected) Icon(Icons.Filled.CheckCircle, "Selected", tint = Forest)
+                    }
+                    HorizontalDivider(color = Hairline)
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            TextButton(onClick = onAdd) { Icon(Icons.Filled.Add, null); Spacer(Modifier.width(6.dp)); Text("Add a new address", color = Forest, fontWeight = FontWeight.SemiBold) }
+        }
+    }
 }

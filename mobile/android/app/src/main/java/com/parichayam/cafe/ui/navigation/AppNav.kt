@@ -177,6 +177,9 @@ fun AppRoot(container: AppContainer, pendingIntent: MutableStateFlow<Intent?>) {
                             onBanner = { a -> when (a) { "booking" -> nav.navigate("booking"); "menu", "" -> nav.goTab("explore"); else -> if (a.startsWith("item/")) nav.navigate(a) else nav.goTab("explore") } },
                             onSeeAll = { nav.goTab("explore") },
                             contentPadding = tabPadding,
+                            addresses = if (user != null) addresses else emptyList(),
+                            onPickAddress = { a -> cartVm.selectedAddress.value = a },
+                            onAddAddress = { if (user == null) nav.navigate("login") else nav.navigate("address") },
                         )
                     }
                     composable("explore?focus={focus}", arguments = listOf(navArgument("focus") { type = NavType.BoolType; defaultValue = false })) { e ->

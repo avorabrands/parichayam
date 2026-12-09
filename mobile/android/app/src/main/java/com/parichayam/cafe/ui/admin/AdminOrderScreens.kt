@@ -2,6 +2,9 @@
 
 package com.parichayam.cafe.ui.admin
 
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.BorderStroke
 import android.media.RingtoneManager
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -67,12 +70,25 @@ private fun NewOrderAlert(orders: List<Order>?) {
 }
 
 @Composable
-private fun StatCard(label: String, value: String, modifier: Modifier, highlight: Boolean = false) {
-    Card(modifier, colors = CardDefaults.cardColors(containerColor = if (highlight) HeroGreen else MaterialTheme.colorScheme.surfaceContainerLowest,
-        contentColor = if (highlight) Color.White else MaterialTheme.colorScheme.onSurface)) {
+private fun StatCard(label: String, value: String, modifier: Modifier, icon: ImageVector? = null, highlight: Boolean = false, alert: Boolean = false) {
+    val green = LocalPalette.current.isGreen
+    val container = when {
+        highlight -> HeroGreen
+        alert -> if (green) Gold.copy(alpha = .18f) else GoldLight.copy(alpha = .35f)
+        else -> CardColor
+    }
+    Card(modifier, colors = CardDefaults.cardColors(containerColor = container, contentColor = if (highlight) Color.White else Ink),
+        border = if (highlight || alert) null else BorderStroke(1.dp, Hairline)) {
         Column(Modifier.padding(14.dp)) {
-            Text(value, style = MaterialTheme.typography.headlineSmall, color = if (highlight) GoldLight else MaterialTheme.colorScheme.primary, maxLines = 1)
-            Text(label, style = MaterialTheme.typography.labelMedium)
+            if (icon != null) {
+                Box(Modifier.size(32.dp).clip(CircleShape).background(if (highlight) Color.White.copy(alpha = .12f) else GreenTint), contentAlignment = Alignment.Center) {
+                    Icon(icon, null, Modifier.size(18.dp), tint = if (highlight) GoldLight else Forest)
+                }
+                Spacer(Modifier.height(10.dp))
+            }
+            Text(value, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.ExtraBold, maxLines = 1,
+                color = when { highlight -> GoldLight; alert -> if (green) GoldLight else GoldDark; else -> Forest })
+            Text(label, style = MaterialTheme.typography.labelMedium, color = if (highlight) Color.White.copy(alpha = .8f) else Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -95,17 +111,17 @@ fun AdminDashboardScreen(vm: AdminViewModel, onBack: () -> Unit, onNavigate: (St
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                StatCard("Today's revenue", rupees(stats.todayRevenue), Modifier.weight(1f), highlight = true)
-                StatCard("This month", rupees(stats.monthRevenue), Modifier.weight(1f), highlight = true)
+                StatCard("Today's revenue", rupees(stats.todayRevenue), Modifier.weight(1f), Icons.Outlined.CurrencyRupee, highlight = true)
+                StatCard("This month", rupees(stats.monthRevenue), Modifier.weight(1f), Icons.Outlined.CalendarMonth, highlight = true)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                StatCard("Today's orders", "${stats.todayOrders}", Modifier.weight(1f))
-                StatCard("Pending", "${stats.pending}", Modifier.weight(1f))
-                StatCard("In progress", "${stats.inProgress}", Modifier.weight(1f))
+                StatCard("Today's orders", "${stats.todayOrders}", Modifier.weight(1f), Icons.Outlined.Receipt)
+                StatCard("Pending", "${stats.pending}", Modifier.weight(1f), Icons.Outlined.HourglassTop, alert = stats.pending > 0)
+                StatCard("In progress", "${stats.inProgress}", Modifier.weight(1f), Icons.Outlined.SoupKitchen)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                StatCard("Completed today", "${stats.completedToday}", Modifier.weight(1f))
-                StatCard("Cancelled today", "${stats.cancelledToday}", Modifier.weight(1f))
+                StatCard("Completed today", "${stats.completedToday}", Modifier.weight(1f), Icons.Outlined.TaskAlt)
+                StatCard("Cancelled today", "${stats.cancelledToday}", Modifier.weight(1f), Icons.Outlined.Block)
             }
             Text("Manage", style = MaterialTheme.typography.titleLarge)
             val tiles = buildList {
@@ -126,12 +142,12 @@ fun AdminDashboardScreen(vm: AdminViewModel, onBack: () -> Unit, onNavigate: (St
             }
             if (stats.popular.isNotEmpty()) {
                 Text("Popular this month", style = MaterialTheme.typography.titleLarge)
-                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest)) {
+                Card(colors = CardDefaults.cardColors(containerColor = CardColor, contentColor = Ink), border = BorderStroke(1.dp, Hairline)) {
                     Column(Modifier.padding(16.dp)) {
                         val max = stats.popular.maxOf { it.second }.coerceAtLeast(1)
                         stats.popular.forEach { (name, n) ->
                             Text("$name · $n sold", style = MaterialTheme.typography.bodyMedium)
-                            LinearProgressIndicator(progress = { n / max.toFloat() }, modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp).height(8.dp), color = Gold, trackColor = MaterialTheme.colorScheme.surfaceVariant)
+                            LinearProgressIndicator(progress = { n / max.toFloat() }, modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp).height(8.dp), color = Gold, trackColor = GreenTint)
                         }
                     }
                 }
@@ -148,21 +164,25 @@ fun AdminDashboardScreen(vm: AdminViewModel, onBack: () -> Unit, onNavigate: (St
 
 @Composable
 private fun Tile(icon: ImageVector, label: String, modifier: Modifier, onClick: () -> Unit) {
-    Card(onClick = onClick, modifier = modifier, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest)) {
-        Column(Modifier.padding(vertical = 18.dp).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-            Icon(icon, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(28.dp))
-            Spacer(Modifier.height(6.dp)); Text(label, style = MaterialTheme.typography.labelLarge)
+    Card(onClick = onClick, modifier = modifier, colors = CardDefaults.cardColors(containerColor = CardColor, contentColor = Ink),
+        border = BorderStroke(1.dp, Hairline)) {
+        Column(Modifier.padding(vertical = 16.dp, horizontal = 6.dp).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(Modifier.size(46.dp).clip(CircleShape).background(GreenTint), contentAlignment = Alignment.Center) {
+                Icon(icon, null, tint = Forest, modifier = Modifier.size(24.dp))
+            }
+            Spacer(Modifier.height(8.dp))
+            Text(label, style = MaterialTheme.typography.labelLarge, textAlign = androidx.compose.ui.text.style.TextAlign.Center, maxLines = 2, minLines = 2)
         }
     }
 }
 
 @Composable
 private fun OrderMiniRow(o: Order, onClick: () -> Unit) {
-    Card(onClick = onClick, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest)) {
+    Card(onClick = onClick, colors = CardDefaults.cardColors(containerColor = CardColor, contentColor = Ink), border = BorderStroke(1.dp, Hairline)) {
         Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("#${o.number} · ${o.customerName}", style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text("${formatTime(o.createdAt)} · ${o.type.label} · ${rupees(o.total)}", style = MaterialTheme.typography.bodySmall)
+                Text("${formatTime(o.createdAt)} · ${o.type.label} · ${rupees(o.total)}", style = MaterialTheme.typography.bodySmall, color = Muted)
             }
             Pill(o.status.label(o.type), statusColor(o.status))
         }

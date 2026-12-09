@@ -110,7 +110,7 @@ private fun schemeFor(p: Palette) = if (!p.isGreen) lightColorScheme(
     background = BrandForest, onBackground = p.ink,
     surface = BrandForest, onSurface = p.ink,
     surfaceVariant = p.card, onSurfaceVariant = p.muted,
-    surfaceContainerLowest = BrandForest, surfaceContainerLow = p.card,
+    surfaceContainerLowest = p.card, surfaceContainerLow = p.card,
     surfaceContainer = p.card, surfaceContainerHigh = Color(0xFF1C543B), surfaceContainerHighest = Color(0xFF225E43),
     inverseSurface = Color(0xFFF7F3E8), inverseOnSurface = ForestDark,
     outline = Color(0xFF5E8A74), outlineVariant = p.hairline,

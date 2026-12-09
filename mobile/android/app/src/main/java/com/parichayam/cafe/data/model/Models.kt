@@ -124,6 +124,16 @@ enum class PaymentStatus(val label: String) {
 data class OrderLine(val itemId: String, val name: String, val price: Int, val qty: Int, val veg: Boolean, val note: String)
 data class StatusEvent(val status: OrderStatus, val at: Long, val note: String)
 
+/** The delivery location shown under the greeting on Home; remembered on the phone. */
+@kotlinx.serialization.Serializable
+data class SavedLocation(
+    val title: String,              // e.g. "Angallu" or "Hostel"
+    val detail: String = "",        // full address line
+    val lat: Double? = null,
+    val lng: Double? = null,
+    val addressId: String? = null,  // set when picked from saved addresses
+)
+
 data class Address(
     val id: String = "",
     val label: String = "Home",

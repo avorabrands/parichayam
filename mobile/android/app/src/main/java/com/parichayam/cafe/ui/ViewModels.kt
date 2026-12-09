@@ -45,6 +45,10 @@ class MenuViewModel(private val c: AppContainer) : ViewModel() {
         cart.lines.sumOf { l -> (items.firstOrNull { it.id == l.itemId }?.price ?: 0) * l.qty }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, 0)
     val recentSearches = c.prefs.searches.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    val location = c.prefs.location.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+    fun setLocation(l: SavedLocation) { viewModelScope.launch { c.prefs.setLocation(l) } }
+    /** Location is looked up once per app launch (the view model lives as long as the app). */
+    var autoLocateDone = false
 
     val query = MutableStateFlow("")
     val filter = MutableStateFlow(MenuFilter.ALL)

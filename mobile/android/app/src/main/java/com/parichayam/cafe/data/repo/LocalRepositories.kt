@@ -78,6 +78,14 @@ class PrefsRepository(private val store: DataStore<Preferences>) {
     private val onboarding = booleanPreferencesKey("onboarding_done")
     private val recentSearches = stringPreferencesKey("recent_searches")
     private val themeKey = stringPreferencesKey("theme")
+    private val locationKey = stringPreferencesKey("home_location")
+
+    /** Last delivery location the customer used (current location or a saved address). */
+    val location: Flow<com.parichayam.cafe.data.model.SavedLocation?> = store.safeData().map { p ->
+        p[locationKey]?.let { runCatching { json.decodeFromString(com.parichayam.cafe.data.model.SavedLocation.serializer(), it) }.getOrNull() }
+    }
+    suspend fun setLocation(l: com.parichayam.cafe.data.model.SavedLocation) =
+        store.edit { it[locationKey] = json.encodeToString(com.parichayam.cafe.data.model.SavedLocation.serializer(), l) }
 
     /** "WHITE" or "GREEN" (see ui.theme.AppTheme). */
     val theme: Flow<String> = store.safeData().map { it[themeKey] ?: "WHITE" }
