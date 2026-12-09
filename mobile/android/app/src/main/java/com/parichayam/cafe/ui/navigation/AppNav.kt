@@ -180,6 +180,8 @@ fun AppRoot(container: AppContainer, pendingIntent: MutableStateFlow<Intent?>) {
                             addresses = if (user != null) addresses else emptyList(),
                             onPickAddress = { a -> cartVm.selectedAddress.value = a },
                             onAddAddress = { if (user == null) nav.navigate("login") else nav.navigate("address") },
+                            onTrackOrder = { nav.navigate("track/$it") },
+                            onAllOrders = { nav.goTab("orders") },
                         )
                     }
                     composable("explore?focus={focus}", arguments = listOf(navArgument("focus") { type = NavType.BoolType; defaultValue = false })) { e ->
@@ -251,14 +253,18 @@ fun AppRoot(container: AppContainer, pendingIntent: MutableStateFlow<Intent?>) {
                     // ---- Delivery partners
                     composable("delivery") {
                         val dvm: com.parichayam.cafe.ui.delivery.DeliveryViewModel = viewModel { com.parichayam.cafe.ui.delivery.DeliveryViewModel(container) }
-                        com.parichayam.cafe.ui.delivery.DeliveryDashboardScreen(dvm, onOpen = { nav.navigate("delivery/order/$it") },
-                            onSignedOut = { nav.navigate("home") { popUpTo(nav.graph.id) { inclusive = true } } })
+                        com.parichayam.cafe.ui.delivery.DeliveryLocationGate {
+                            com.parichayam.cafe.ui.delivery.DeliveryDashboardScreen(dvm, onOpen = { nav.navigate("delivery/order/$it") },
+                                onSignedOut = { nav.navigate("home") { popUpTo(nav.graph.id) { inclusive = true } } })
+                        }
                     }
                     composable("delivery/order/{id}") { e ->
                         val dvm: com.parichayam.cafe.ui.delivery.DeliveryViewModel = viewModel { com.parichayam.cafe.ui.delivery.DeliveryViewModel(container) }
-                        com.parichayam.cafe.ui.delivery.DeliveryOrderScreen(dvm, e.arguments?.getString("id").orEmpty(), onBack = {
-                            if (!nav.popBackStack()) nav.navigate("delivery") { popUpTo(nav.graph.id) { inclusive = true } }
-                        })
+                        com.parichayam.cafe.ui.delivery.DeliveryLocationGate {
+                            com.parichayam.cafe.ui.delivery.DeliveryOrderScreen(dvm, e.arguments?.getString("id").orEmpty(), onBack = {
+                                if (!nav.popBackStack()) nav.navigate("delivery") { popUpTo(nav.graph.id) { inclusive = true } }
+                            })
+                        }
                     }
 
                     // ---- Staff / admin (server rules enforce roles; the guard only hides screens)

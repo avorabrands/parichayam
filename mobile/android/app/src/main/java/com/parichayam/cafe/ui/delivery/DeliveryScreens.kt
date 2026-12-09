@@ -374,3 +374,70 @@ fun DeliveryOrderScreen(vm: DeliveryViewModel, orderId: String, onBack: () -> Un
         )
     }
 }
+
+/**
+ * Delivery partners must share location: blocks the delivery screens until the
+ * location permission is granted and the phone's GPS is on. Re-checks whenever the app resumes.
+ */
+@Composable
+fun DeliveryLocationGate(content: @Composable () -> Unit) {
+    val context = LocalContext.current
+    fun gpsOn(): Boolean {
+        val lm = context.getSystemService(android.content.Context.LOCATION_SERVICE) as android.location.LocationManager
+        return androidx.core.location.LocationManagerCompat.isLocationEnabled(lm)
+    }
+    var permitted by remember { mutableStateOf(LocationShareService.hasPermission(context)) }
+    var gps by remember { mutableStateOf(gpsOn()) }
+    var asked by remember { mutableStateOf(false) }
+    androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
+        permitted = LocationShareService.hasPermission(context); gps = gpsOn()
+        onPauseOrDispose { }
+    }
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { granted ->
+        asked = true
+        permitted = granted.values.any { it } || LocationShareService.hasPermission(context)
+    }
+    fun request() = launcher.launch(buildList {
+        add(Manifest.permission.ACCESS_FINE_LOCATION); add(Manifest.permission.ACCESS_COARSE_LOCATION)
+        if (Build.VERSION.SDK_INT >= 33) add(Manifest.permission.POST_NOTIFICATIONS)
+    }.toTypedArray())
+    LaunchedEffect(Unit) { if (!permitted) request() }
+
+    if (permitted && gps) { content(); return }
+    Surface(color = Canvas, modifier = Modifier.fillMaxSize()) {
+        Column(
+            Modifier.fillMaxSize().systemBarsPadding().padding(28.dp),
+            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
+        ) {
+            Box(Modifier.size(96.dp).clip(CircleShape).background(GreenTint), contentAlignment = Alignment.Center) {
+                Icon(if (permitted) Icons.Outlined.LocationOff else Icons.Outlined.LocationOn, null, tint = Forest, modifier = Modifier.size(48.dp))
+            }
+            Spacer(Modifier.height(22.dp))
+            Text(if (permitted) "Turn on GPS" else "Location is required",
+                style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.ExtraBold, color = Ink)
+            Spacer(Modifier.height(10.dp))
+            Text(
+                if (permitted) "Your phone's location (GPS) is off. Turn it on to see orders and deliver them."
+                else "Delivery partners must share their location so customers can track their orders live. Allow location to continue.",
+                style = MaterialTheme.typography.bodyMedium, color = Muted, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            )
+            Spacer(Modifier.height(26.dp))
+            if (!permitted) {
+                PrimaryButton("Allow location", onClick = { request() })
+                if (asked) {
+                    Spacer(Modifier.height(10.dp))
+                    Text("If no prompt appears, open Settings › Permissions › Location and choose \"Allow only while using the app\".",
+                        style = MaterialTheme.typography.bodySmall, color = Muted, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                    TextButton(onClick = {
+                        context.startActivity(android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                            android.net.Uri.fromParts("package", context.packageName, null)))
+                    }) { Text("Open app settings", color = Forest, fontWeight = FontWeight.SemiBold) }
+                }
+            } else {
+                PrimaryButton("Turn on location", onClick = {
+                    context.startActivity(android.content.Intent(android.provider.Settings.ACTION_LOCATION_SOURCE_SETTINGS))
+                })
+            }
+        }
+    }
+}

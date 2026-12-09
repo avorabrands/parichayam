@@ -2,6 +2,10 @@
 
 package com.parichayam.cafe.ui.screens
 
+import com.parichayam.cafe.util.formatTime
+import androidx.compose.animation.core.*
+import androidx.compose.material.icons.filled.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.SoupKitchen
 import kotlinx.coroutines.launch
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CheckCircle
@@ -57,6 +61,8 @@ fun HomeScreen(
     addresses: List<Address> = emptyList(),
     onPickAddress: (Address) -> Unit = {},
     onAddAddress: () -> Unit = {},
+    onTrackOrder: (String) -> Unit = {},
+    onAllOrders: () -> Unit = {},
 ) {
     val items by vm.items.collectAsState()
     // ---- Delivery location: ask on app open, fall back to the last one, let the customer change it.
@@ -284,10 +290,83 @@ fun HomeScreen(
                 Spacer(Modifier.height(10.dp))
                 Text("Made with care at Parichayam, Angallu", style = MaterialTheme.typography.bodySmall, color = Color(0xFFA9B1AD))
             }
+            // Room for the live order card so it never covers the footer.
+            if (recentOrders.any { it.status.isActive || it.status == OrderStatus.AWAITING_PAYMENT }) Spacer(Modifier.height(110.dp))
         }
     }
     // Keep the status bar readable over scrolled content.
     Box(Modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars).background(CardColor))
+    // Live order card (like Swiggy/Zomato): tap to open tracking and order details.
+    val active = recentOrders.filter { it.status.isActive || it.status == OrderStatus.AWAITING_PAYMENT }.sortedByDescending { it.createdAt }
+    if (active.isNotEmpty()) ActiveOrderCard(
+        active.first(), more = active.size - 1, onTrack = { onTrackOrder(active.first().id) }, onAll = onAllOrders,
+        modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = contentPadding.calculateBottomPadding()),
+    )
+    }
+}
+
+/** Floating card for the customer's live order. */
+@Composable
+private fun ActiveOrderCard(o: Order, more: Int, onTrack: () -> Unit, onAll: () -> Unit, modifier: Modifier = Modifier) {
+    val eta = o.timeline.firstOrNull { it.status == OrderStatus.PLACED }?.at?.let { it + o.etaMinutes * 60_000L }
+    val title = when (o.status) {
+        OrderStatus.AWAITING_PAYMENT -> "Payment pending"
+        OrderStatus.PLACED -> "Order placed"
+        OrderStatus.CONFIRMED -> "Order confirmed"
+        OrderStatus.PREPARING -> "Preparing your food"
+        OrderStatus.READY -> "Ready for pickup"
+        OrderStatus.OUT_FOR_DELIVERY -> "On the way to you"
+        else -> o.status.label(o.type)
+    }
+    val sub = when {
+        o.status == OrderStatus.AWAITING_PAYMENT -> "Tap to complete payment"
+        o.status == OrderStatus.READY -> "Collect it at Parichayam"
+        o.status == OrderStatus.OUT_FOR_DELIVERY -> "Track your delivery partner live"
+        eta != null && o.etaMinutes > 0 -> (if (o.type == OrderType.DELIVERY) "Arriving by " else "Ready by ") + formatTime(eta)
+        else -> "Order #${o.number}"
+    }
+    val icon = when (o.status) {
+        OrderStatus.OUT_FOR_DELIVERY -> Icons.Outlined.TwoWheeler
+        OrderStatus.READY -> Icons.Outlined.Storefront
+        else -> Icons.Outlined.SoupKitchen
+    }
+    val pulse = rememberInfiniteTransition(label = "pulse")
+    val glow by pulse.animateFloat(0.35f, 1f, infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "glow")
+    Surface(
+        onClick = onTrack, color = HeroGreen, contentColor = Color.White, shape = RoundedCornerShape(16.dp), shadowElevation = 10.dp,
+        modifier = modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+    ) {
+        Column {
+            Row(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(44.dp).clip(CircleShape).background(Gold.copy(alpha = .22f)), contentAlignment = Alignment.Center) {
+                    Icon(icon, null, tint = GoldLight, modifier = Modifier.size(24.dp))
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(8.dp).clip(CircleShape).background(VegGreen.copy(alpha = glow)))
+                        Spacer(Modifier.width(6.dp))
+                        Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    Text(sub, style = MaterialTheme.typography.bodySmall, color = GoldLight, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                Text("Track", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = Gold)
+                Icon(Icons.Filled.KeyboardArrowRight, null, tint = Gold)
+            }
+            // Progress through the order steps
+            val steps = OrderStatus.steps(o.type)
+            val reached = steps.indexOf(o.status).coerceAtLeast(0)
+            Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                steps.forEachIndexed { i, _ ->
+                    Box(Modifier.weight(1f).height(4.dp).clip(RoundedCornerShape(2.dp)).background(if (i <= reached) Gold else Color.White.copy(alpha = .2f)))
+                }
+            }
+            if (more > 0) {
+                HorizontalDivider(color = Color.White.copy(alpha = .12f))
+                Text("+$more more active order${if (more == 1) "" else "s"} · See all", style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = .85f),
+                    modifier = Modifier.fillMaxWidth().clickable(onClick = onAll).padding(horizontal = 14.dp, vertical = 10.dp))
+            }
+        }
     }
 }
 

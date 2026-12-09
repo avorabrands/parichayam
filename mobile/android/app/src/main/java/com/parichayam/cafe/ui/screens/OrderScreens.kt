@@ -97,9 +97,17 @@ fun TrackingScreen(
     Scaffold(containerColor = Canvas, topBar = { BackTopBar(order?.let { "Order #${it.number}" } ?: "Order", onBack) }, snackbarHost = { SnackbarHost(snackbar) }) { pad ->
         val o = order
         if (o == null) { LoadingBox(Modifier.padding(pad)); return@Scaffold }
-        Column(Modifier.padding(pad).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            // Header card
-            Card(colors = CardDefaults.cardColors(containerColor = HeroGreen, contentColor = Color.White), modifier = Modifier.fillMaxWidth()) {
+        val live = o.status.isActive && o.status != OrderStatus.AWAITING_PAYMENT
+        Column(Modifier.padding(pad).verticalScroll(rememberScrollState())) {
+        // Live orders: big map with a status sheet over it, like Zomato/Swiggy.
+        if (live) {
+            val rider by remember(o.id) { com.parichayam.cafe.delivery.LiveLocation.observe(o.id) }.collectAsState(initial = null)
+            val route by remember(o.id) { com.parichayam.cafe.delivery.LiveLocation.route(o.id) }.collectAsState(initial = null)
+            LiveTrackingPanel(o, rider, route)
+        }
+        Column(Modifier.padding(horizontal = 16.dp).padding(top = if (live) 0.dp else 16.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            // Header card (finished or unpaid orders)
+            if (!live) Card(colors = CardDefaults.cardColors(containerColor = HeroGreen, contentColor = Color.White), modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(20.dp)) {
                     Text(if (o.status == OrderStatus.AWAITING_PAYMENT) "Waiting for payment" else o.status.label(o.type), style = MaterialTheme.typography.headlineSmall, color = Color.White)
                     Spacer(Modifier.height(4.dp))
@@ -135,17 +143,10 @@ fun TrackingScreen(
                 }
             }
 
-            // Map: restaurant, delivery address and the live delivery partner
-            if (o.status.isActive && o.status != OrderStatus.AWAITING_PAYMENT) {
-                val rider by remember(o.id) { com.parichayam.cafe.delivery.LiveLocation.observe(o.id) }.collectAsState(initial = null)
-                val route by remember(o.id) { com.parichayam.cafe.delivery.LiveLocation.route(o.id) }.collectAsState(initial = null)
-                TrackingMapCard(o, rider, route)
-            }
-
-            // Timeline
+            // Full timeline with times (live orders show the step bar in the sheet instead)
             if (o.status != OrderStatus.AWAITING_PAYMENT) Card(colors = CardDefaults.cardColors(containerColor = CardColor), modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp)) {
-                    Text("Status", style = MaterialTheme.typography.titleMedium)
+                    Text(if (live) "Order timeline" else "Status", style = MaterialTheme.typography.titleMedium)
                     Spacer(Modifier.height(10.dp))
                     val steps = if (o.status == OrderStatus.CANCELLED) o.timeline.map { it.status }.distinct() else OrderStatus.steps(o.type)
                     val reachedIndex = steps.indexOf(o.status)
@@ -171,8 +172,11 @@ fun TrackingScreen(
             // Details
             Card(colors = CardDefaults.cardColors(containerColor = CardColor), modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp)) {
-                    Text("Items", style = MaterialTheme.typography.titleMedium)
-                    Spacer(Modifier.height(6.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Order details", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                        Text("#${o.number} · ${o.itemCount} item${if (o.itemCount == 1) "" else "s"}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Spacer(Modifier.height(8.dp))
                     o.lines.forEach { l ->
                         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 3.dp)) {
                             VegMark(l.veg, 14.dp); Spacer(Modifier.width(8.dp))
@@ -226,6 +230,7 @@ fun TrackingScreen(
             }
         }
 
+        }
         if (showCancel) {
             var reason by remember { mutableStateOf("Changed my mind") }
             AlertDialog(
