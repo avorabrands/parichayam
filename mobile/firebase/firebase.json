@@ -45,7 +45,7 @@
       "**/.*"
     ],
     "predeploy": [
-      "rm -rf \"$PROJECT_DIR/hosting\" && mkdir -p \"$PROJECT_DIR/hosting\" && cp \"$PROJECT_DIR\"/../docs/*.html \"$PROJECT_DIR/hosting/\" && cp \"$PROJECT_DIR\"/../docs/store-assets/play-icon-512.png \"$PROJECT_DIR/hosting/logo.png\" && { cp \"$PROJECT_DIR\"/release/parichayam-cafe.apk \"$PROJECT_DIR\"/release/version.json \"$PROJECT_DIR/hosting/\" 2>/dev/null || true; }"
+      "rm -rf \"$PROJECT_DIR/hosting\" && mkdir -p \"$PROJECT_DIR/hosting\" && cp \"$PROJECT_DIR\"/../docs/*.html \"$PROJECT_DIR/hosting/\" && cp \"$PROJECT_DIR\"/../docs/store-assets/play-icon-512.png \"$PROJECT_DIR/hosting/logo.png\" && mkdir -p \"$PROJECT_DIR/hosting/app/menu\" && cp \"$PROJECT_DIR\"/../web/* \"$PROJECT_DIR/hosting/app/\" && cp \"$PROJECT_DIR\"/../android/app/src/main/assets/menu/*.jpg \"$PROJECT_DIR/hosting/app/menu/\" && { cp \"$PROJECT_DIR\"/release/parichayam-cafe.apk \"$PROJECT_DIR\"/release/version.json \"$PROJECT_DIR/hosting/\" 2>/dev/null || true; }"
     ],
     "headers": [
       {

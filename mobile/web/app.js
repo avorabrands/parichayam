@@ -1,0 +1,546 @@
+// Parichayam Restaurant — ordering web app (for iPhone and any browser).
+// Uses the same Firebase backend as the Android app: menu and settings from Firestore,
+// prices/orders through Cloud Functions (the server re-prices every order).
+import { initializeApp } from 'https://www.gstatic.com/firebasejs/13.5.0/firebase-app.js';
+import {
+  getAuth, onAuthStateChanged, RecaptchaVerifier, signInWithPhoneNumber, GoogleAuthProvider, signInWithPopup, signOut,
+} from 'https://www.gstatic.com/firebasejs/13.5.0/firebase-auth.js';
+import {
+  getFirestore, collection, doc, onSnapshot, query, orderBy, where, limit, setDoc, addDoc, deleteDoc, getDoc, serverTimestamp,
+} from 'https://www.gstatic.com/firebasejs/13.5.0/firebase-firestore.js';
+import { getFunctions, httpsCallable } from 'https://www.gstatic.com/firebasejs/13.5.0/firebase-functions.js';
+import { firebaseConfig } from './firebase-config.js';
+
+const app = initializeApp(firebaseConfig);
+const auth = getAuth(app);
+const db = getFirestore(app);
+const fns = getFunctions(app, 'asia-south1');
+const call = (name, data) => httpsCallable(fns, name)(data).then((r) => r.data);
+
+const R = {
+  address: 'Angallu, Near MITS College, Madanapalle, Andhra Pradesh',
+  phone1: '9347209229', phone2: '6281665773', whatsapp: '919347209229',
+};
+const GROUPS = [
+  ['nvb', 'Non-Veg Biryani'], ['vb', 'Veg Biryani'], ['st', 'Non-Veg Starters'], ['rm', 'Regular Milkshakes'], ['dm', 'Double Milkshakes'],
+];
+const STATUS = {
+  AWAITING_PAYMENT: 'Waiting for payment', PLACED: 'Order placed', CONFIRMED: 'Confirmed', PREPARING: 'Preparing',
+  READY: 'Ready for pickup', OUT_FOR_DELIVERY: 'Out for delivery', COMPLETED: 'Completed', CANCELLED: 'Cancelled',
+};
+
+// ------------------------------------------------------------------ state
+const S = {
+  menu: null, settings: {}, user: undefined, profile: null, profileLoaded: false, addresses: [], orders: null,
+  filter: 'all', search: '', quote: null, quoteKey: '', placing: false,
+};
+const store = {
+  get(k, d) { try { return JSON.parse(localStorage.getItem('pc.' + k)) ?? d; } catch { return d; } },
+  set(k, v) { localStorage.setItem('pc.' + k, JSON.stringify(v)); },
+};
+let cart = store.get('cart', []); // [{id, qty, note}]
+let checkout = store.get('checkout', { type: 'DELIVERY', addressId: null, pickup: 'ASAP', coupon: '', instructions: '' });
+const saveCart = () => { store.set('cart', cart); renderChrome(); };
+const saveCheckout = () => store.set('checkout', checkout);
+
+// ------------------------------------------------------------------ helpers
+const $ = (s, el = document) => el.querySelector(s);
+const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const rs = (n) => '₹' + Number(n || 0).toLocaleString('en-IN');
+const view = () => $('#view');
+const ms = (t) => (t && typeof t.toMillis === 'function' ? t.toMillis() : Number(t) || 0);
+const fmtTime = (t) => new Date(ms(t)).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+const time12 = (hhmm) => { const [h, m] = String(hhmm).split(':').map(Number); return `${((h + 11) % 12) + 1}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`; };
+const normMobile = (v) => { let d = String(v || '').replace(/\D/g, ''); if (d.length === 12 && d.startsWith('91')) d = d.slice(2); if (d.length === 11 && d.startsWith('0')) d = d.slice(1); return /^[6-9]\d{9}$/.test(d) ? d : null; };
+const imgOf = (it) => it.imageUrl || `/app/menu/${it.id}.jpg`;
+const item = (id) => (S.menu || []).find((m) => m.id === id);
+const cartCount = () => cart.reduce((n, l) => n + l.qty, 0);
+const cartSubtotal = () => cart.reduce((n, l) => n + (item(l.id)?.price || 0) * l.qty, 0);
+const contactPhone = () => (auth.currentUser?.phoneNumber ? auth.currentUser.phoneNumber.replace('+91', '') : S.profile?.mobile || '');
+const needsProfile = () => !!S.user && S.profileLoaded && (!S.profile?.name || !contactPhone());
+
+function toast(msg) {
+  const t = $('#toast'); t.textContent = msg; t.hidden = false;
+  clearTimeout(toast.t); toast.t = setTimeout(() => (t.hidden = true), 3200);
+}
+function errText(e) {
+  const m = e?.message || String(e);
+  if (/network|unavailable|failed to fetch/i.test(m)) return 'No internet connection. Please try again.';
+  if (e?.code === 'auth/invalid-verification-code') return 'That code is not correct. Please check the SMS.';
+  if (e?.code === 'auth/code-expired') return 'That code has expired. Send a new one.';
+  if (e?.code === 'auth/too-many-requests') return 'Too many attempts. Please wait a few minutes and try again.';
+  if (e?.code === 'auth/invalid-phone-number') return 'Enter a valid 10-digit mobile number.';
+  if (e?.code === 'auth/popup-closed-by-user' || e?.code === 'auth/cancelled-popup-request') return 'Google sign-in was closed.';
+  return m.replace(/^Firebase:\s*/, '').replace(/\s*\(.*\)\.?$/, '');
+}
+function isOpenNow() {
+  const s = S.settings; if (!s.openTime || !s.closeTime) return true;
+  const hm = (x) => { const [h, m] = x.split(':').map(Number); return h * 60 + m; };
+  const ist = new Date(Date.now() + 330 * 60000); const now = ist.getUTCHours() * 60 + ist.getUTCMinutes();
+  const o = hm(s.openTime), c = hm(s.closeTime);
+  return o <= c ? now >= o && now < c : now >= o || now < c;
+}
+
+// ------------------------------------------------------------------ data
+onSnapshot(query(collection(db, 'menu_items'), orderBy('sortOrder')), (s) => {
+  S.menu = s.docs.map((d) => ({ id: d.id, ...d.data() })).filter((m) => m.name);
+  cart = cart.filter((l) => item(l.id)); saveCart(); route();
+}, () => { S.menu = []; route(); });
+onSnapshot(doc(db, 'app_settings', 'delivery'), (s) => { S.settings = s.data() || {}; if (cur.name === 'menu' || cur.name === 'cart') route(); });
+
+let unsubs = [];
+onAuthStateChanged(auth, (u) => {
+  unsubs.forEach((f) => f()); unsubs = [];
+  S.user = u; S.profile = null; S.profileLoaded = false; S.addresses = []; S.orders = null;
+  if (u) {
+    unsubs.push(onSnapshot(doc(db, 'users', u.uid), { includeMetadataChanges: true }, (s) => {
+      if (!s.exists() && s.metadata.fromCache) return; // wait for the server before saying "no profile"
+      S.profile = s.exists() ? s.data() : null; S.profileLoaded = true; route();
+    }));
+    unsubs.push(onSnapshot(collection(db, 'users', u.uid, 'addresses'), (s) => {
+      S.addresses = s.docs.map((d) => ({ id: d.id, ...d.data() })); if (['cart', 'profile', 'addresses'].includes(cur.name)) route();
+    }));
+    unsubs.push(onSnapshot(query(collection(db, 'orders'), where('userId', '==', u.uid), orderBy('createdAt', 'desc'), limit(30)), (s) => {
+      S.orders = s.docs.map((d) => ({ id: d.id, ...d.data() })).filter((o) => o.status !== 'AWAITING_PAYMENT');
+      if (['orders', 'order'].includes(cur.name)) route();
+    }, () => { S.orders = []; route(); }));
+  }
+  route();
+});
+
+// ------------------------------------------------------------------ router
+let cur = { name: 'menu', arg: null };
+function parse() {
+  const [, name = '', arg = null] = (location.hash || '#/').split('/');
+  return { name: name || 'menu', arg: arg && decodeURIComponent(arg) };
+}
+window.addEventListener('hashchange', () => { window.scrollTo(0, 0); route(); });
+$('#back').addEventListener('click', () => (history.length > 1 ? history.back() : (location.hash = '#/')));
+
+function route() {
+  cur = parse();
+  // A logged-in customer must finish their profile (name, and a mobile number for Google logins) before ordering.
+  if (needsProfile() && !['profile-edit', 'login'].includes(cur.name)) { location.replace('#/profile-edit/required'); return; }
+  const pages = { menu: pMenu, cart: pCart, login: pLogin, orders: pOrders, order: pOrder, profile: pProfile, 'profile-edit': pProfileEdit, addresses: pAddresses, 'address-new': pAddressNew };
+  (pages[cur.name] || pMenu)();
+  renderChrome();
+}
+function setTitle(title) {
+  const t = $('#title'), back = $('#back');
+  if (!title) {
+    back.hidden = true;
+    t.innerHTML = '<img src="/app/icon-192.png" alt="" width="34" height="34"><div><strong>Parichayam</strong><small>Restaurant · Angallu</small></div>';
+  } else { back.hidden = false; t.innerHTML = `<h1>${esc(title)}</h1>`; }
+}
+function renderChrome() {
+  const n = cartCount();
+  const badge = $('#cart-badge'); badge.hidden = !n; badge.textContent = n;
+  const tab = { menu: 'menu', cart: 'cart', orders: 'orders', order: 'orders', profile: 'profile', 'profile-edit': 'profile', addresses: 'profile', 'address-new': 'profile', login: 'profile' }[cur.name] || 'menu';
+  document.querySelectorAll('.tabs a').forEach((a) => a.classList.toggle('on', a.dataset.tab === tab));
+  const bar = $('#cartbar');
+  bar.hidden = !(n && cur.name === 'menu');
+  $('#cartbar-count').textContent = `${n} item${n === 1 ? '' : 's'}`;
+  $('#cartbar-total').textContent = rs(cartSubtotal());
+}
+const spinner = () => '<div class="spinner"></div>';
+
+// ------------------------------------------------------------------ menu
+function stepperHtml(id, qty, inline = false) {
+  return `<div class="stepper${inline ? ' inline' : ''}"><button data-dec="${esc(id)}" aria-label="Remove one">−</button><span>${qty}</span><button data-inc="${esc(id)}" aria-label="Add one">+</button></div>`;
+}
+function itemHtml(it) {
+  const line = cart.find((l) => l.id === it.id);
+  const off = it.available === false;
+  const tags = [it.popular && 'Popular', it.chefFavourite && "Chef's pick"].filter(Boolean).map((t) => `<span class="tag">${t}</span>`).join('');
+  const action = off ? '<button class="add" disabled>Sold out</button>' : line ? stepperHtml(it.id, line.qty) : `<button class="add" data-add="${esc(it.id)}">ADD</button>`;
+  return `<div class="item${off ? ' off' : ''}">
+    <div class="info"><span class="veg${it.veg ? '' : ' nv'}" title="${it.veg ? 'Veg' : 'Non-veg'}"></span>${tags}
+      <h3>${esc(it.name)}</h3><div class="price">${rs(it.price)}</div>
+      ${it.offer ? `<p style="color:var(--orange)">${esc(it.offer)}</p>` : ''}${it.description ? `<p>${esc(it.description)}</p>` : ''}</div>
+    <div class="pic"><img loading="lazy" src="${esc(imgOf(it))}" alt="" onerror="this.style.visibility='hidden'">${action}</div></div>`;
+}
+function bindQty(root) {
+  root.querySelectorAll('[data-add]').forEach((b) => b.addEventListener('click', () => { cart.push({ id: b.dataset.add, qty: 1, note: '' }); saveCart(); route(); }));
+  root.querySelectorAll('[data-inc]').forEach((b) => b.addEventListener('click', () => { const l = cart.find((x) => x.id === b.dataset.inc); if (l && l.qty < 20) l.qty++; saveCart(); route(); }));
+  root.querySelectorAll('[data-dec]').forEach((b) => b.addEventListener('click', () => {
+    const l = cart.find((x) => x.id === b.dataset.dec); if (!l) return;
+    l.qty--; if (l.qty <= 0) cart = cart.filter((x) => x !== l); saveCart(); route();
+  }));
+}
+function installHint() {
+  const standalone = window.navigator.standalone || matchMedia('(display-mode: standalone)').matches;
+  const ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
+  if (standalone || !ios || store.get('hideInstall', false)) return '';
+  return `<div class="install" id="install"><div>📲 <b>Add to your Home Screen</b><br><span class="small">Tap the Share button <b>⬆︎</b> in Safari, then <b>Add to Home Screen</b>. Parichayam will open like an app.</span></div><button aria-label="Close">×</button></div>`;
+}
+function pMenu() {
+  setTitle(null);
+  if (!S.menu) { view().innerHTML = spinner(); return; }
+  const open = isOpenNow();
+  const s = S.settings;
+  const q = S.search.trim().toLowerCase();
+  const list = S.menu.filter((m) => (S.filter === 'all' || (S.filter === 'veg' ? m.veg : S.filter === 'nonveg' ? !m.veg : m.group === S.filter))
+    && (!q || m.name.toLowerCase().includes(q)));
+  const groups = GROUPS.map(([code, label]) => [label, list.filter((m) => m.group === code)]).filter(([, l]) => l.length);
+  const others = list.filter((m) => !GROUPS.some(([c]) => c === m.group));
+  if (others.length) groups.push(['More', others]);
+  const chips = [['all', 'All'], ['veg', 'Pure Veg'], ['nonveg', 'Non-Veg'], ...GROUPS];
+  view().innerHTML = `${installHint()}
+    <div class="hero" style="background-image:url('/app/menu/chicken-dum-biryani.jpg')"><div><h2>Born to Biryani</h2><p>Dum-cooked to perfection · Free delivery across Angallu</p></div></div>
+    <div class="status"><span class="dot${open ? '' : ' closed'}"></span>${open ? `Open now${s.closeTime ? ' · till ' + time12(s.closeTime) : ''}` : `Closed now${s.openTime ? ' · opens ' + time12(s.openTime) : ''}`}</div>
+    <input class="search" id="search" type="search" placeholder="Search biryani, lollipop, oreo…" value="${esc(S.search)}">
+    <div class="chips">${chips.map(([k, l]) => `<button class="chip${S.filter === k ? ' on' : ''}" data-f="${k}">${l}</button>`).join('')}</div>
+    ${groups.length ? groups.map(([label, l]) => `<h2 class="group-title">${esc(label)}</h2>${l.map(itemHtml).join('')}`).join('') : '<div class="empty">No dishes match your search.</div>'}
+    <p class="muted small" style="text-align:center;margin-top:24px">${esc(R.address)}<br>Call <a href="tel:${R.phone1}">${R.phone1}</a> · <a href="tel:${R.phone2}">${R.phone2}</a></p>`;
+  const se = $('#search');
+  se.addEventListener('input', () => { S.search = se.value; const pos = se.selectionStart; pMenu(); const n = $('#search'); n.focus(); n.setSelectionRange(pos, pos); });
+  view().querySelectorAll('[data-f]').forEach((b) => b.addEventListener('click', () => { S.filter = b.dataset.f; pMenu(); }));
+  $('#install button')?.addEventListener('click', () => { store.set('hideInstall', true); $('#install').remove(); });
+  bindQty(view());
+}
+
+// ------------------------------------------------------------------ cart & checkout
+async function refreshQuote() {
+  if (!cart.length) return;
+  const addr = checkout.type === 'DELIVERY' ? S.addresses.find((a) => a.id === checkout.addressId) : null;
+  const key = JSON.stringify([cart.map((l) => [l.id, l.qty]), checkout.type, checkout.coupon, addr && [addr.lat, addr.lng]]);
+  if (key === S.quoteKey) return;
+  S.quoteKey = key;
+  try {
+    const q = await call('quoteOrder', {
+      items: cart.map((l) => ({ id: l.id, qty: l.qty })), orderType: checkout.type, couponCode: checkout.coupon || null,
+      address: addr ? { label: addr.label, name: addr.name, phone: addr.phone, line: addr.line, hostel: addr.hostel || '', landmark: addr.landmark || '', lat: addr.lat ?? null, lng: addr.lng ?? null } : null,
+    });
+    if (S.quoteKey === key) { S.quote = q; if (cur.name === 'cart') pCart(); }
+  } catch (e) { if (S.quoteKey === key) { S.quote = { error: errText(e) }; if (cur.name === 'cart') pCart(); } }
+}
+function pickupSlots() {
+  const s = S.settings; const slots = [];
+  const ist = new Date(Date.now() + 330 * 60000); let t = ist.getUTCHours() * 60 + ist.getUTCMinutes() + 45;
+  t = Math.ceil(t / 30) * 30;
+  const close = s.closeTime ? Number(s.closeTime.split(':')[0]) * 60 + Number(s.closeTime.split(':')[1]) : 23 * 60;
+  for (; t <= close - 15 && slots.length < 12; t += 30) slots.push(`${String(Math.floor(t / 60) % 24).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`);
+  return slots;
+}
+function pCart() {
+  setTitle('Your cart');
+  if (!cart.length) {
+    view().innerHTML = `<div class="empty"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M6 6h15l-2 8H8L6 3H3"/></svg><h2>Your cart is empty</h2><p>Add some biryani to get started.</p><a class="btn" href="#/">Browse the menu</a></div>`;
+    return;
+  }
+  const s = S.settings;
+  if (checkout.type === 'DELIVERY' && s.deliveryEnabled === false && s.takeawayEnabled !== false) checkout.type = 'TAKEAWAY';
+  if (checkout.type === 'TAKEAWAY' && s.takeawayEnabled === false && s.deliveryEnabled !== false) checkout.type = 'DELIVERY';
+  if (checkout.type === 'DELIVERY' && !S.addresses.find((a) => a.id === checkout.addressId)) checkout.addressId = S.addresses[0]?.id || null;
+  saveCheckout();
+  refreshQuote();
+  const q = S.quote && !S.quote.error ? S.quote : null;
+  const lines = cart.map((l) => { const it = item(l.id); return it ? `
+    <div class="row"><div><span class="veg${it.veg ? '' : ' nv'}"></span> <b>${esc(it.name)}</b><div class="muted small">${rs(it.price)} each</div></div>
+      <div style="text-align:right">${stepperHtml(l.id, l.qty, true)}<div class="small" style="margin-top:4px">${rs(it.price * l.qty)}</div></div></div>` : ''; }).join('');
+  const addr = S.addresses.find((a) => a.id === checkout.addressId);
+  const slots = pickupSlots();
+  const open = isOpenNow();
+  let block = '';
+  if (!S.user) block = 'Log in to place your order.';
+  else if (!open) block = `We're closed right now.${s.openTime ? ' Ordering opens at ' + time12(s.openTime) + '.' : ''}`;
+  else if (checkout.type === 'DELIVERY' && !addr) block = 'Add a delivery address.';
+  else if (checkout.type === 'DELIVERY' && addr && (addr.lat == null)) block = 'This address has no location. Add a new address with "Use my current location".';
+  else if (q && q.unavailable?.length) block = `No longer available: ${q.unavailable.join(', ')}. Please remove it.`;
+  else if (q && checkout.type === 'DELIVERY' && q.deliveryAvailable === false) block = q.deliveryMessage || 'Delivery is not available to this address. You can choose takeaway.';
+  else if (q && checkout.type === 'DELIVERY' && q.minOrderShortfall > 0) block = `Add items worth ${rs(q.minOrderShortfall)} more for delivery.`;
+  else if (s.codEnabled === false) block = 'Ordering on the website is paused right now. Please call us to order.';
+
+  view().innerHTML = `
+    <div class="card">${lines}
+      <label class="field"><span>Cooking instructions (optional)</span><textarea id="instr" rows="2" maxlength="300" placeholder="Less spicy, extra raita…">${esc(checkout.instructions)}</textarea></label></div>
+    <div class="seg">
+      <button data-type="DELIVERY" class="${checkout.type === 'DELIVERY' ? 'on' : ''}" ${s.deliveryEnabled === false ? 'disabled' : ''}><strong>🛵 Delivery</strong><small>${s.deliveryEnabled === false ? 'Paused now' : 'Free across Angallu'}</small></button>
+      <button data-type="TAKEAWAY" class="${checkout.type === 'TAKEAWAY' ? 'on' : ''}" ${s.takeawayEnabled === false ? 'disabled' : ''}><strong>🛍️ Takeaway</strong><small>${s.takeawayEnabled === false ? 'Paused now' : 'Pick up hot'}</small></button>
+    </div>
+    ${checkout.type === 'DELIVERY' ? `<div class="card"><h2>Deliver to</h2>
+        ${S.user ? (S.addresses.length ? S.addresses.map((a) => `<button class="addr${a.id === checkout.addressId ? ' on' : ''}" data-addr="${esc(a.id)}"><span>📍</span><span class="grow"><b>${esc(a.label || 'Home')}</b><br><span class="small">${esc([a.hostel, a.line, a.landmark].filter(Boolean).join(', '))}</span></span></button>`).join('') : '<p class="muted">No saved address yet.</p>')
+          + '<a class="link-btn" href="#/address-new/cart">+ Add new address</a>' : '<p class="muted">Log in to add your address.</p>'}</div>`
+      : `<div class="card"><h2>Pickup</h2><p class="muted small">${esc(R.address)}</p>
+        <div class="pills"><button class="pill${checkout.pickup === 'ASAP' ? ' on' : ''}" data-pick="ASAP">As soon as ready</button>${slots.map((t) => `<button class="pill${checkout.pickup === t ? ' on' : ''}" data-pick="${t}">${time12(t)}</button>`).join('')}</div>
+        <p class="muted small" style="margin-bottom:0">At the counter, tell your name or the pickup code we show after you order.</p></div>`}
+    <div class="card"><h2>Coupon</h2><div style="display:flex;gap:8px"><input type="text" id="coupon" placeholder="Enter code" value="${esc(checkout.coupon)}" autocapitalize="characters"><button class="btn line" style="width:auto;margin:0;padding:0 16px" id="apply">Apply</button></div>
+      ${q && checkout.coupon ? (q.couponApplied ? `<p class="ok">Coupon ${esc(q.couponApplied)} applied.</p>` : `<p class="err">${esc(q.couponMessage || 'This coupon cannot be applied.')}</p>`) : ''}</div>
+    <div class="card"><h2>Bill details</h2>
+      <div class="row"><span>Item total</span><span>${rs(q ? q.subtotal : cartSubtotal())}</span></div>
+      ${q && q.discount ? `<div class="row ok"><span>Coupon discount</span><span>− ${rs(q.discount)}</span></div>` : ''}
+      ${checkout.type === 'DELIVERY' ? `<div class="row"><span>Delivery</span><span>${q ? (q.deliveryFee ? rs(q.deliveryFee) : 'Free') : '…'}</span></div>` : ''}
+      <div class="row total"><span>To pay</span><span>${q ? rs(q.total) : '…'}</span></div>
+      ${q?.etaMinutes ? `<p class="muted small">Estimated time: about ${q.etaMinutes} minutes</p>` : ''}
+      ${S.quote?.error ? `<p class="err">${esc(S.quote.error)}</p>` : ''}</div>
+    ${S.user ? `<div class="card"><h2>Your details</h2><p style="margin:0"><b>${esc(S.profile?.name || '')}</b> · +91 ${esc(contactPhone())}</p><a class="link-btn" href="#/profile-edit">Edit</a></div>
+      <div class="card"><h2>Payment</h2><p style="margin:0">💵 ${checkout.type === 'DELIVERY' ? 'Cash / UPI on delivery' : 'Pay at pickup (cash or UPI)'}</p></div>` : ''}
+    ${block ? `<p class="err" style="text-align:center">${esc(block)}</p>` : ''}
+    ${S.user ? `<button class="btn" id="place" ${block || !q || S.placing ? 'disabled' : ''}>${S.placing ? 'Placing order…' : `Place order${q ? ' · ' + rs(q.total) : ''}`}</button>`
+      : '<a class="btn" href="#/login/cart">Log in to order</a>'}`;
+
+  bindQty(view());
+  $('#instr').addEventListener('change', (e) => { checkout.instructions = e.target.value; saveCheckout(); });
+  view().querySelectorAll('[data-type]').forEach((b) => b.addEventListener('click', () => { checkout.type = b.dataset.type; saveCheckout(); S.quote = null; pCart(); }));
+  view().querySelectorAll('[data-addr]').forEach((b) => b.addEventListener('click', () => { checkout.addressId = b.dataset.addr; saveCheckout(); S.quote = null; pCart(); }));
+  view().querySelectorAll('[data-pick]').forEach((b) => b.addEventListener('click', () => { checkout.pickup = b.dataset.pick; saveCheckout(); pCart(); }));
+  $('#apply').addEventListener('click', () => { checkout.coupon = $('#coupon').value.trim().toUpperCase(); saveCheckout(); S.quote = null; S.quoteKey = ''; pCart(); });
+  $('#place')?.addEventListener('click', placeOrder);
+}
+async function placeOrder() {
+  if (S.placing) return;
+  S.placing = true; pCart();
+  const addr = checkout.type === 'DELIVERY' ? S.addresses.find((a) => a.id === checkout.addressId) : null;
+  checkout.key = checkout.key || (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(36).slice(2));
+  saveCheckout();
+  try {
+    const r = await call('placeOrder', {
+      items: cart.map((l) => ({ id: l.id, qty: l.qty, note: l.note || '' })),
+      orderType: checkout.type, couponCode: checkout.coupon || null, instructions: checkout.instructions || '',
+      customerName: S.profile?.name || '', phone: contactPhone(),
+      address: addr ? { label: addr.label, name: addr.name, phone: addr.phone, line: addr.line, hostel: addr.hostel || '', landmark: addr.landmark || '', lat: addr.lat ?? null, lng: addr.lng ?? null } : null,
+      pickupTime: checkout.type === 'TAKEAWAY' && checkout.pickup !== 'ASAP' ? checkout.pickup : null,
+      paymentMethod: 'COD', idempotencyKey: checkout.key,
+    });
+    cart = []; saveCart();
+    checkout.key = null; checkout.coupon = ''; checkout.instructions = ''; saveCheckout();
+    S.quote = null; S.quoteKey = ''; S.placing = false;
+    location.hash = `#/order/${encodeURIComponent(r.orderId)}`;
+  } catch (e) { S.placing = false; toast(errText(e)); pCart(); }
+}
+
+// ------------------------------------------------------------------ login
+let confirmation = null;
+function pLogin() {
+  setTitle('Log in');
+  const next = cur.arg || 'profile';
+  if (S.user && !needsProfile()) { location.replace(next === 'cart' ? '#/cart' : '#/profile'); return; }
+  view().innerHTML = `
+    <div class="card"><h2>Welcome to Parichayam</h2><p class="muted">Log in to order, track your food and save addresses.</p>
+      <div id="step1"><label class="field"><span>Mobile number</span><div class="prefix"><b>+91</b><input type="tel" id="phone" inputmode="numeric" maxlength="10" placeholder="10-digit number" autocomplete="tel-national"></div></label>
+        <button class="btn" id="send">Send OTP</button></div>
+      <div id="step2" hidden><p>Enter the 6-digit code sent to <b id="sentto"></b></p>
+        <input type="text" class="otp" id="code" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="••••••">
+        <button class="btn" id="verify">Verify &amp; continue</button><button class="link-btn" id="change">Change number</button></div>
+      <p class="err" id="lerr"></p>
+      <div class="or">or</div>
+      <button class="btn line" id="google">Continue with Google</button>
+      <p class="muted small">By continuing you agree to our <a href="/terms">Terms</a> and <a href="/privacy-policy">Privacy Policy</a>.
+        This site is protected by reCAPTCHA and the Google <a href="https://policies.google.com/privacy" target="_blank" rel="noopener">Privacy Policy</a> and <a href="https://policies.google.com/terms" target="_blank" rel="noopener">Terms of Service</a> apply.</p></div>`;
+  const err = (m) => ($('#lerr').textContent = m || '');
+  $('#send').addEventListener('click', async () => {
+    const n = normMobile($('#phone').value); if (!n) return err('Enter a valid 10-digit mobile number.');
+    err(''); $('#send').disabled = true; $('#send').textContent = 'Sending…';
+    try {
+      window.recaptchaVerifier ??= new RecaptchaVerifier(auth, 'recaptcha', { size: 'invisible' });
+      confirmation = await signInWithPhoneNumber(auth, '+91' + n, window.recaptchaVerifier);
+      $('#step1').hidden = true; $('#step2').hidden = false; $('#sentto').textContent = '+91 ' + n; $('#code').focus();
+    } catch (e) {
+      err(errText(e)); $('#send').disabled = false; $('#send').textContent = 'Send OTP';
+      try { window.recaptchaVerifier?.clear(); } catch { /* ignore */ } window.recaptchaVerifier = null;
+    }
+  });
+  $('#verify').addEventListener('click', async () => {
+    const c = $('#code').value.trim(); if (!/^\d{6}$/.test(c)) return err('Enter the 6-digit code.');
+    $('#verify').disabled = true; err('');
+    try { await confirmation.confirm(c); afterLogin(next); } catch (e) { err(errText(e)); $('#verify').disabled = false; }
+  });
+  $('#code').addEventListener('input', (e) => { if (e.target.value.length === 6) $('#verify').click(); });
+  $('#change').addEventListener('click', () => { $('#step1').hidden = false; $('#step2').hidden = true; $('#send').disabled = false; $('#send').textContent = 'Send OTP'; });
+  $('#google').addEventListener('click', async () => {
+    err('');
+    try { await signInWithPopup(auth, new GoogleAuthProvider()); afterLogin(next); } catch (e) { err(errText(e)); }
+  });
+}
+function afterLogin(next) {
+  const go = () => { if (!S.profileLoaded) return setTimeout(go, 150); location.replace(needsProfile() ? `#/profile-edit/required` : next === 'cart' ? '#/cart' : '#/profile'); };
+  go();
+}
+
+// ------------------------------------------------------------------ profile
+function pProfile() {
+  setTitle(null);
+  if (S.user === undefined) { view().innerHTML = spinner(); return; }
+  if (!S.user) {
+    view().innerHTML = `<div class="empty"><h2>Your profile</h2><p>Log in to see your orders, addresses and details.</p><a class="btn" href="#/login/profile">Log in</a></div>${contactCard()}`;
+    return;
+  }
+  const p = S.profile || {};
+  view().innerHTML = `
+    <div class="card"><h2>${esc(p.name || 'Your profile')}</h2>
+      <p style="margin:0">${contactPhone() ? '+91 ' + esc(contactPhone()) : '<span class="err">Add your mobile number</span>'}</p>
+      ${p.email || S.user.email ? `<p class="muted small" style="margin:2px 0 0">${esc(p.email || S.user.email)}</p>` : ''}
+      <a class="btn line" href="#/profile-edit">Edit profile</a></div>
+    <div class="card"><a class="row" href="#/orders" style="text-decoration:none;color:inherit"><b>My orders</b><span>›</span></a>
+      <a class="row" href="#/addresses" style="text-decoration:none;color:inherit"><b>Saved addresses</b><span>›</span></a></div>
+    ${contactCard()}
+    <button class="btn danger" id="logout">Log out</button>`;
+  $('#logout').addEventListener('click', async () => { if (confirm('Log out? Your cart stays on this phone.')) { await signOut(auth); location.hash = '#/'; } });
+}
+function contactCard() {
+  return `<div class="card"><h2>Parichayam Restaurant</h2><p class="muted small">${esc(R.address)}<br>Open every day, 11 AM – 11 PM</p>
+    <div class="row"><a href="tel:${R.phone1}">📞 ${R.phone1}</a><a href="tel:${R.phone2}">📞 ${R.phone2}</a></div>
+    <a href="https://wa.me/${R.whatsapp}" target="_blank" rel="noopener">💬 WhatsApp us</a></div>`;
+}
+function pProfileEdit() {
+  setTitle(cur.arg === 'required' ? 'Complete your profile' : 'Edit profile');
+  if (!S.user) { location.replace('#/login/profile'); return; }
+  if (!S.profileLoaded) { view().innerHTML = spinner(); return; }
+  const p = S.profile || {};
+  const verified = auth.currentUser.phoneNumber;
+  view().innerHTML = `<div class="card">
+    ${cur.arg === 'required' ? '<p class="muted">Please add your details so the restaurant and delivery partner can reach you.</p>' : ''}
+    <label class="field"><span>Full name *</span><input type="text" id="pname" maxlength="60" value="${esc(p.name || auth.currentUser.displayName || '')}" autocomplete="name"></label>
+    ${verified ? `<label class="field"><span>Mobile number (verified)</span><input type="text" value="${esc(verified)}" disabled></label>`
+      : `<label class="field"><span>Mobile number *</span><div class="prefix"><b>+91</b><input type="tel" id="pmobile" maxlength="10" inputmode="numeric" value="${esc(p.mobile || '')}" autocomplete="tel-national"></div></label><p class="muted small" style="margin-top:-4px">Required, so the restaurant and delivery partner can call you.</p>`}
+    <label class="field"><span>Email (optional)</span><input type="email" id="pemail" maxlength="120" value="${esc(p.email || auth.currentUser.email || '')}" autocomplete="email"></label>
+    <p class="err" id="perr"></p><button class="btn" id="psave">Save</button></div>`;
+  $('#psave').addEventListener('click', async () => {
+    const name = $('#pname').value.trim(), email = $('#pemail').value.trim();
+    const mobile = verified ? null : normMobile($('#pmobile').value);
+    if (name.length < 2) return ($('#perr').textContent = 'Enter your name.');
+    if (!verified && !mobile) return ($('#perr').textContent = 'Enter a valid 10-digit mobile number.');
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return ($('#perr').textContent = 'Enter a valid email or leave it empty.');
+    $('#psave').disabled = true;
+    try {
+      const ref = doc(db, 'users', S.user.uid);
+      const data = { name, email, updatedAt: serverTimestamp() };
+      if (mobile) data.mobile = mobile;
+      if (verified) data.phone = verified;
+      if (!(await getDoc(ref)).exists()) data.createdAt = serverTimestamp();
+      await setDoc(ref, data, { merge: true });
+      toast('Saved');
+      location.replace(cur.arg === 'required' ? (cartCount() ? '#/cart' : '#/') : '#/profile');
+    } catch (e) { $('#perr').textContent = errText(e); $('#psave').disabled = false; }
+  });
+}
+
+// ------------------------------------------------------------------ addresses
+function pAddresses() {
+  setTitle('Saved addresses');
+  if (!S.user) { location.replace('#/login/profile'); return; }
+  view().innerHTML = `${S.addresses.length ? S.addresses.map((a) => `<div class="card"><b>${esc(a.label || 'Home')}</b><p class="small" style="margin:4px 0">${esc([a.hostel, a.line, a.landmark].filter(Boolean).join(', '))}</p>
+      <p class="muted small" style="margin:0">${esc(a.name)} · ${esc(a.phone)}${a.lat == null ? ' · <span class="err">no location</span>' : ''}</p><button class="link-btn" style="color:var(--red)" data-del="${esc(a.id)}">Delete</button></div>`).join('')
+    : '<div class="empty"><h2>No addresses yet</h2><p>Hostel, PG, home or work, for faster checkout.</p></div>'}
+    <a class="btn" href="#/address-new/addresses">+ Add new address</a>`;
+  view().querySelectorAll('[data-del]').forEach((b) => b.addEventListener('click', async () => {
+    if (!confirm('Delete this address?')) return;
+    try { await deleteDoc(doc(db, 'users', S.user.uid, 'addresses', b.dataset.del)); toast('Address deleted'); } catch (e) { toast(errText(e)); }
+  }));
+}
+function pAddressNew() {
+  setTitle('Add address');
+  if (!S.user) { location.replace('#/login/cart'); return; }
+  const back = cur.arg === 'cart' ? '#/cart' : '#/addresses';
+  let loc = null;
+  view().innerHTML = `<div class="card">
+    <button class="btn line" id="locate" style="margin-top:0">📍 Use my current location</button><p class="small" id="locmsg"></p>
+    <div class="pills" id="labels">${['Home', 'Hostel', 'PG', 'Work'].map((l, i) => `<button class="pill${i === 0 ? ' on' : ''}" data-l="${l}">${l}</button>`).join('')}</div>
+    <label class="field"><span>Hostel / building, room or house no. *</span><input type="text" id="ahostel" maxlength="120"></label>
+    <label class="field"><span>Area / street *</span><input type="text" id="aline" maxlength="300"></label>
+    <label class="field"><span>Landmark (optional)</span><input type="text" id="alandmark" maxlength="120"></label>
+    <label class="field"><span>Receiver name *</span><input type="text" id="aname" maxlength="60" value="${esc(S.profile?.name || '')}"></label>
+    <label class="field"><span>Receiver mobile *</span><div class="prefix"><b>+91</b><input type="tel" id="aphone" maxlength="10" inputmode="numeric" value="${esc(contactPhone())}"></div></label>
+    <p class="err" id="aerr"></p><button class="btn" id="asave">Save address</button></div>`;
+  let label = 'Home';
+  view().querySelectorAll('[data-l]').forEach((b) => b.addEventListener('click', () => { label = b.dataset.l; view().querySelectorAll('[data-l]').forEach((x) => x.classList.toggle('on', x === b)); }));
+  $('#locate').addEventListener('click', () => {
+    const m = $('#locmsg');
+    if (!navigator.geolocation) { m.className = 'err small'; m.textContent = 'Location is not available in this browser.'; return; }
+    m.className = 'muted small'; m.textContent = 'Finding your location…';
+    navigator.geolocation.getCurrentPosition(async (p) => {
+      loc = { lat: p.coords.latitude, lng: p.coords.longitude };
+      const R0 = S.settings.restaurantLat ?? 13.6318002, L0 = S.settings.restaurantLng ?? 78.4823367;
+      const km = Math.hypot((loc.lat - R0) * 111, (loc.lng - L0) * 111 * Math.cos(R0 * Math.PI / 180));
+      const max = S.settings.maxRadiusKm ?? 5;
+      m.className = km > max ? 'err small' : 'ok small';
+      m.textContent = `✓ Location added (${km.toFixed(1)} km from Parichayam)` + (km > max ? `. This is outside our ${max} km delivery area; you can still choose takeaway.` : '');
+    }, (e) => {
+      m.className = 'err small';
+      m.textContent = e.code === 1 ? 'Location permission is off. On iPhone: Settings › Privacy & Security › Location Services › Safari Websites › While Using, then try again.' : 'Could not find your location. Please try again outdoors or near a window.';
+    }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 });
+  });
+  $('#asave').addEventListener('click', async () => {
+    const a = {
+      label, hostel: $('#ahostel').value.trim(), line: $('#aline').value.trim(), landmark: $('#alandmark').value.trim(),
+      name: $('#aname').value.trim(), phone: normMobile($('#aphone').value) || '', lat: loc?.lat ?? null, lng: loc?.lng ?? null,
+    };
+    const e = !loc ? 'Tap "Use my current location" so the delivery partner can find you.' : !a.hostel || !a.line ? 'Enter the building/room and area.' : a.name.length < 2 ? 'Enter the receiver name.' : !a.phone ? 'Enter a valid 10-digit mobile number.' : '';
+    if (e) { $('#aerr').textContent = e; return; }
+    $('#asave').disabled = true;
+    try {
+      const r = await addDoc(collection(db, 'users', S.user.uid, 'addresses'), a);
+      checkout.addressId = r.id; checkout.type = 'DELIVERY'; saveCheckout(); S.quote = null;
+      toast('Address saved'); location.replace(back);
+    } catch (er) { $('#aerr').textContent = errText(er); $('#asave').disabled = false; }
+  });
+}
+
+// ------------------------------------------------------------------ orders
+function badge(o) {
+  const cls = o.status === 'CANCELLED' ? ' red' : o.status === 'COMPLETED' ? '' : ' gold';
+  const label = o.status === 'COMPLETED' ? (o.type === 'DELIVERY' ? 'Delivered' : 'Picked up') : STATUS[o.status] || o.status;
+  return `<span class="badge-s${cls}">${esc(label)}</span>`;
+}
+function pOrders() {
+  setTitle(null);
+  if (S.user === undefined) { view().innerHTML = spinner(); return; }
+  if (!S.user) { view().innerHTML = '<div class="empty"><h2>Your orders</h2><p>Log in to see and track your orders.</p><a class="btn" href="#/login/profile">Log in</a></div>'; return; }
+  if (!S.orders) { view().innerHTML = spinner(); return; }
+  if (!S.orders.length) { view().innerHTML = '<div class="empty"><h2>No orders yet</h2><p>Your orders will show up here.</p><a class="btn" href="#/">Order now</a></div>'; return; }
+  view().innerHTML = `<h2 class="group-title" style="margin-top:4px">My orders</h2>` + S.orders.map((o) => `
+    <a class="card order" href="#/order/${encodeURIComponent(o.id)}"><div class="row"><b>Order #${esc(o.number)}</b>${badge(o)}</div>
+      <div class="muted small">${(o.items || []).map((i) => `${esc(i.name)} × ${i.qty}`).join(', ')}</div>
+      <div class="row small"><span class="muted">${fmtTime(o.createdAt)} · ${o.type === 'DELIVERY' ? 'Delivery' : 'Takeaway'}</span><b>${rs(o.total)}</b></div></a>`).join('');
+}
+let orderUnsub = null, orderLive = null;
+function pOrder() {
+  setTitle('Order');
+  if (!S.user) { location.replace('#/login/profile'); return; }
+  const id = cur.arg;
+  if (!orderLive || orderLive.id !== id) {
+    orderUnsub?.(); orderLive = { id, data: null };
+    orderUnsub = onSnapshot(doc(db, 'orders', id), (s) => { orderLive = { id, data: s.exists() ? { id: s.id, ...s.data() } : 'missing' }; if (cur.name === 'order' && cur.arg === id) pOrder(); },
+      () => { orderLive = { id, data: 'missing' }; if (cur.name === 'order') pOrder(); });
+  }
+  const o = orderLive.data;
+  if (!o) { view().innerHTML = spinner(); return; }
+  if (o === 'missing') { view().innerHTML = '<div class="empty"><h2>Order not found</h2></div>'; return; }
+  setTitle(`Order #${o.number}`);
+  const steps = o.type === 'DELIVERY' ? ['PLACED', 'PREPARING', 'OUT_FOR_DELIVERY', 'COMPLETED'] : ['PLACED', 'PREPARING', 'READY', 'COMPLETED'];
+  const labels = o.type === 'DELIVERY' ? ['Placed', 'Preparing', 'On the way', 'Delivered'] : ['Placed', 'Preparing', 'Ready', 'Picked up'];
+  const rank = { PLACED: 0, CONFIRMED: 0.5, PREPARING: 1, READY: 2, OUT_FOR_DELIVERY: 2, COMPLETED: 3 }[o.status] ?? -1;
+  const active = !['COMPLETED', 'CANCELLED'].includes(o.status);
+  const msg = {
+    PLACED: 'Waiting for Parichayam to accept your order.', CONFIRMED: `Accepted! Ready in about ${o.etaMinutes || 25} minutes.`,
+    PREPARING: 'Your food is being freshly prepared.', READY: 'Your order is packed and waiting at the counter.',
+    OUT_FOR_DELIVERY: o.riderName ? `${o.riderName} is on the way with your order.` : 'Your order is on the way.',
+    COMPLETED: 'Thank you for ordering from Parichayam!', CANCELLED: o.cancelReason ? `Cancelled: ${o.cancelReason}` : 'This order was cancelled.',
+  }[o.status] || '';
+  view().innerHTML = `
+    <div class="card"><div class="row"><h2 style="margin:0">${esc(STATUS[o.status] || o.status)}</h2>${badge(o)}</div>
+      ${o.status !== 'CANCELLED' ? `<div class="track">${steps.map((_, i) => `<i class="${rank >= i ? 'on' : ''}"></i>`).join('')}</div><div class="track-l">${labels.map((l) => `<span>${l}</span>`).join('')}</div>` : ''}
+      <p style="margin-bottom:0">${esc(msg)}</p>
+      ${o.riderPhone && o.status === 'OUT_FOR_DELIVERY' ? `<a class="btn line" href="tel:${esc(o.riderPhone)}">📞 Call delivery partner</a>` : ''}</div>
+    ${o.type === 'TAKEAWAY' && active ? `<div class="code-box"><div class="small">At the counter, tell your <b>name</b> or <b>pickup code</b></div>
+      <div class="row"><div><div class="muted small">Name</div><b style="font-size:18px">${esc(o.customerName)}</b></div>
+      ${o.pickupCode ? `<div style="text-align:right"><div class="muted small">Pickup code</div><div class="code">${esc(o.pickupCode)}</div></div>` : ''}</div></div>` : ''}
+    <div class="card"><h2>${o.type === 'DELIVERY' ? 'Delivery address' : 'Pickup'}</h2>
+      <p class="small" style="margin:0">${o.type === 'DELIVERY' && o.address ? esc([o.address.hostel, o.address.line, o.address.landmark].filter(Boolean).join(', ')) : esc(R.address)}</p>
+      ${o.type === 'TAKEAWAY' ? `<p class="muted small">Pickup time: ${o.pickupTime ? time12(o.pickupTime) : 'As soon as ready'} · <a href="https://maps.google.com/?q=13.6318002,78.4823367" target="_blank" rel="noopener">Directions</a></p>` : ''}</div>
+    <div class="card"><h2>Order summary</h2>
+      ${(o.items || []).map((i) => `<div class="row"><span>${esc(i.name)} × ${i.qty}</span><span>${rs(i.price * i.qty)}</span></div>`).join('')}
+      ${o.discount ? `<div class="row ok"><span>Coupon ${esc(o.couponCode || '')}</span><span>− ${rs(o.discount)}</span></div>` : ''}
+      ${o.type === 'DELIVERY' ? `<div class="row"><span>Delivery</span><span>${o.deliveryFee ? rs(o.deliveryFee) : 'Free'}</span></div>` : ''}
+      <div class="row total"><span>Total</span><span>${rs(o.total)}</span></div>
+      <p class="muted small">${o.type === 'DELIVERY' ? 'Cash / UPI on delivery' : 'Pay at pickup'} · Placed ${fmtTime(o.createdAt)}</p></div>
+    <div class="row" style="gap:10px"><a class="btn line" style="margin:0" href="tel:${R.phone1}">📞 Call</a><a class="btn line" style="margin:0" target="_blank" rel="noopener" href="https://wa.me/${R.whatsapp}?text=${encodeURIComponent('Hi, about my order #' + o.number)}">💬 WhatsApp</a></div>
+    ${o.status === 'PLACED' ? '<button class="btn danger" id="cancel">Cancel order</button>' : ''}`;
+  $('#cancel')?.addEventListener('click', async () => {
+    if (!confirm('Cancel this order?')) return;
+    $('#cancel').disabled = true;
+    try { await call('cancelOrder', { orderId: o.id, reason: 'Cancelled by customer' }); toast('Order cancelled'); } catch (e) { toast(errText(e)); $('#cancel').disabled = false; }
+  });
+}
+
+route();

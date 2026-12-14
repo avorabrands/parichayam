@@ -33,12 +33,23 @@
   <p>Order online · Free delivery across Angallu</p>
 </header>
 <main>
-  <div class="card">
+  <div class="card ios" id="iphone">
+    <a class="btn" href="/app/">Order on iPhone</a>
+    <div class="meta">Opens in Safari · no download needed</div>
+    <h2>Keep it on your Home Screen</h2>
+    <ol>
+      <li>Tap <b>Order on iPhone</b> above.</li>
+      <li>Tap the <b>Share</b> button (square with an arrow ⬆︎) at the bottom of Safari.</li>
+      <li>Scroll down and tap <b>Add to Home Screen</b>, then <b>Add</b>.</li>
+      <li>Open <b>Parichayam</b> from your Home Screen and log in with your mobile number.</li>
+    </ol>
+  </div>
+  <div class="card android">
     <a class="btn" id="dl" href="/parichayam-cafe.apk" download>Download for Android</a>
     <div class="meta" id="ver">Android app · about 13 MB</div>
-    <p class="note ios" id="ios">This app is for Android phones. On iPhone, please call or WhatsApp us to order.</p>
+    <p class="note">On iPhone? <a href="/app/">Order on our website</a>.</p>
   </div>
-  <div class="card">
+  <div class="card android">
     <h2>How to install</h2>
     <ol>
       <li>Tap <b>Download for Android</b> and open the file when it finishes.</li>
@@ -47,7 +58,7 @@
       <li>Open <b>Parichayam Restaurant</b> and log in with your mobile number.</li>
     </ol>
   </div>
-  <div class="card note">
+  <div class="card note android">
     Android shows these warnings for every app that isn't downloaded from the Play Store. This file comes directly from Parichayam Restaurant.
     When there's a new version, the app tells you and brings you back to this page.
   </div>
@@ -57,7 +68,11 @@
   <a href="/privacy-policy">Privacy policy</a> · <a href="/terms">Terms</a>
 </footer>
 <script>
-  if (/iPhone|iPad|iPod/i.test(navigator.userAgent)) document.getElementById('ios').style.display = 'block';
+  // iPhone/iPad: the Android file can't be installed, so show the web app instead.
+  if (/iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)) {
+    document.getElementById('iphone').style.display = 'block';
+    document.querySelectorAll('.android').forEach(el => el.style.display = 'none');
+  }
   fetch('/version.json', { cache: 'no-store' }).then(r => r.ok ? r.json() : null).then(v => {
     if (v && v.versionName) document.getElementById('ver').textContent = 'Android app · version ' + v.versionName + (v.sizeMb ? ' · ' + v.sizeMb + ' MB' : '');
   }).catch(() => {});

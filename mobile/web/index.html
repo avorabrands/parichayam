@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Parichayam Restaurant · Order online</title>
+  <meta name="description" content="Order authentic dum biryani, starters and milkshakes from Parichayam Restaurant, Angallu. Free delivery across Angallu or takeaway.">
+  <meta name="theme-color" content="#0F3D2A">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Parichayam">
+  <link rel="apple-touch-icon" href="/app/icon-180.png">
+  <link rel="icon" href="/app/icon-192.png">
+  <link rel="manifest" href="/app/manifest.webmanifest">
+  <link rel="stylesheet" href="/app/app.css">
+</head>
+<body>
+  <header class="top" id="top">
+    <button class="icon-btn" id="back" aria-label="Back" hidden>
+      <svg viewBox="0 0 24 24" width="24" height="24"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    </button>
+    <div class="brand" id="title">
+      <img src="/app/icon-192.png" alt="" width="34" height="34">
+      <div><strong>Parichayam</strong><small>Restaurant · Angallu</small></div>
+    </div>
+  </header>
+
+  <main id="view" aria-live="polite"></main>
+
+  <div class="cartbar" id="cartbar" hidden>
+    <div><strong id="cartbar-count"></strong><small id="cartbar-total"></small></div>
+    <a href="#/cart" class="cartbar-go">View cart ›</a>
+  </div>
+
+  <nav class="tabs" id="tabs">
+    <a href="#/" data-tab="menu"><svg viewBox="0 0 24 24"><path d="M4 11l8-7 8 7v9a1 1 0 0 1-1 1h-5v-6h-4v6H5a1 1 0 0 1-1-1z"/></svg>Menu</a>
+    <a href="#/cart" data-tab="cart"><svg viewBox="0 0 24 24"><path d="M6 6h15l-2 8H8L6 3H3M9 20a1 1 0 1 0 0-2 1 1 0 0 0 0 2zm9 0a1 1 0 1 0 0-2 1 1 0 0 0 0 2z"/></svg>Cart<span class="badge" id="cart-badge" hidden></span></a>
+    <a href="#/orders" data-tab="orders"><svg viewBox="0 0 24 24"><path d="M7 3h10v18l-3-2-2 2-2-2-3 2zM10 8h4M10 12h4"/></svg>Orders</a>
+    <a href="#/profile" data-tab="profile"><svg viewBox="0 0 24 24"><path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zm-8 9a8 8 0 0 1 16 0"/></svg>Profile</a>
+  </nav>
+
+  <div id="toast" class="toast" role="status" hidden></div>
+  <div id="recaptcha"></div>
+  <script type="module" src="/app/app.js"></script>
+</body>
+</html>
