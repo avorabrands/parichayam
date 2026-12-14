@@ -17,7 +17,7 @@
   "@type": "Restaurant",
   "@id": "https://parichayam-cafe-d80a2.web.app/#restaurant",
   "name": "Parichayam Restaurant",
-  "alternateName": ["Parichayam", "Parichayam Cafe", "Parichayam Biryani"],
+  "alternateName": ["Parichayam Cafe and Restaurant", "Parichayam", "Parichayam Cafe", "Parichayam Biryani"],
   "description": "Dum biryani, non-veg starters and milkshakes in Angallu, near MITS College, Madanapalle. Free delivery across Angallu, takeaway and dine-in.",
   "url": "https://parichayam-cafe-d80a2.web.app/",
   "logo": "https://parichayam-cafe-d80a2.web.app/logo.png",
@@ -25,13 +25,14 @@
   "telephone": ["+91-9347209229", "+91-6281665773"],
   "address": {
     "@type": "PostalAddress",
-    "streetAddress": "Near MITS College",
+    "streetAddress": "Kadiri Highway, near MITS College",
     "addressLocality": "Angallu",
     "addressRegion": "Andhra Pradesh",
+    "postalCode": "517326",
     "addressCountry": "IN"
   },
   "geo": { "@type": "GeoCoordinates", "latitude": 13.6318002, "longitude": 78.4823367 },
-  "hasMap": "https://maps.google.com/?q=13.6318002,78.4823367",
+  "hasMap": "https://maps.app.goo.gl/h8qSgLERyrqjnvzaA",
   "areaServed": ["Angallu", "MITS College", "Madanapalle"],
   "openingHoursSpecification": [{
     "@type": "OpeningHoursSpecification",
@@ -42,7 +43,7 @@
   "priceRange": "₹",
   "acceptsReservations": true,
   "hasMenu": "https://parichayam-cafe-d80a2.web.app/app/",
-  "sameAs": ["https://wa.me/919347209229"],
+  "sameAs": ["https://maps.google.com/?cid=11490905212315892766", "https://wa.me/919347209229"],
   "potentialAction": {
     "@type": "OrderAction",
     "target": { "@type": "EntryPoint", "urlTemplate": "https://parichayam-cafe-d80a2.web.app/app/", "actionPlatform": ["https://schema.org/DesktopWebPlatform", "https://schema.org/MobileWebPlatform", "https://schema.org/AndroidPlatform", "https://schema.org/IOSPlatform"] },
@@ -63,6 +64,12 @@ header{padding-bottom:56px}
 .btn{display:block;text-align:center;background:#0F3D2A;color:#fff;text-decoration:none;font-weight:700;font-size:18px;padding:16px;border-radius:14px}
 .btn.alt{background:#fff;color:#0F3D2A;border:2px solid #0F3D2A;margin-top:14px;padding:13px;font-size:16px}
 .meta{text-align:center;color:#5f6b65;font-size:13px;margin-top:10px}
+[hidden]{display:none!important}
+h2[id]{scroll-margin-top:16px}
+.small-note{font-size:.9rem;color:#4b5a52}
+.map{border-radius:16px;overflow:hidden;border:1px solid #e3dccb;height:280px;margin-top:12px;background:#e8e4d8}
+.map iframe{width:100%;height:100%;border:0;display:block}
+.btn.dir{margin-top:12px}
 .menu-btn{max-width:520px;margin:18px auto 0}
 ul.menu{columns:2;padding-left:18px}
 @media(max-width:480px){ul.menu{columns:1}}
@@ -75,11 +82,19 @@ ul.menu{columns:2;padding-left:18px}
   <p>Biryani &amp; starters in Angallu · Near MITS College, Madanapalle</p>
   <p>Open every day, 11 AM – 11 PM · Free delivery across Angallu</p>
 </header>
-<div class="cta">
-  <a class="btn" href="/app/">Order online</a>
-  <div class="meta">Works on any phone, including iPhone · no download needed</div>
-  <a class="btn alt" href="/download">Get the app</a>
-  <div class="meta">Android app · or call <a href="tel:+919347209229">93472 09229</a></div>
+<div class="cta" id="cta-android">
+  <a class="btn" href="/parichayam-cafe.apk" download>Download for Android</a>
+  <div class="meta" id="ver">Android app · about 14 MB</div>
+  <a class="btn alt" href="/app/">Order on the website instead</a>
+  <div class="meta">No download needed · also works on iPhone</div>
+  <div class="meta"><a href="#how">How to install</a> · or call <a href="tel:+919347209229">93472 09229</a></div>
+</div>
+<div class="cta" id="cta-iphone" hidden>
+  <a class="btn" href="/app/">Order on iPhone</a>
+  <div class="meta">Opens in Safari · no download needed</div>
+  <a class="btn alt" href="tel:+919347209229">Call 93472 09229</a>
+  <div class="meta">Tip: tap Share ⬆︎ › Add to Home Screen to keep Parichayam like an app</div>
+  <div class="meta">On Android? <a href="/parichayam-cafe.apk" download>Download for Android</a></div>
 </div>
 
 <h2>Dum biryani near MITS College</h2>
@@ -98,14 +113,35 @@ ul.menu{columns:2;padding-left:18px}
 <ul class="menu"><li>Oreo Blast &amp; Oreo with Ice Cream</li><li>KitKat Milkshake</li><li>Chocolate &amp; Bournville Chocolate</li><li>Butterscotch, Vanilla, Strawberry, Blackcurrant</li><li>Double milkshakes: Choco Vanilla, Pista Vanilla and more</li></ul>
 <div class="menu-btn"><a class="btn" href="/app/">See today's menu &amp; prices</a></div>
 
+<h2 id="how">How to install the Android app</h2>
+<ol>
+  <li>Tap <b>Download for Android</b> and open the file when it finishes.</li>
+  <li>If your phone asks, tap <b>Settings</b> and turn on <b>Allow from this source</b> for your browser, then go back.</li>
+  <li>Tap <b>Install</b>. If Google Play Protect asks about an unknown app, tap <b>More details → Install anyway</b>.</li>
+  <li>Open <b>Parichayam Restaurant</b> and log in with your mobile number.</li>
+</ol>
+<p class="small-note">Android shows these warnings for every app that isn't from the Play Store. This file comes directly from Parichayam Restaurant. On iPhone, use <a href="/app/">Order on the website</a> instead.</p>
+
 <h2>Order online · Delivery · Takeaway</h2>
 <p>Order on our website from any phone, including iPhone, or install the Parichayam app on Android. Track your order live, pay cash or UPI on delivery, or pick up at the counter with your name or pickup code. Delivery is free across Angallu.</p>
 
 <h2>Find us</h2>
-<p>Parichayam Restaurant, Angallu, Near MITS College, Madanapalle, Andhra Pradesh<br>
-Phone: <a href="tel:+919347209229">93472 09229</a>, <a href="tel:+916281665773">62816 65773</a> · <a href="https://wa.me/919347209229">WhatsApp</a> · <a href="https://maps.google.com/?q=13.6318002,78.4823367">Directions on Google Maps</a></p>
+<p>Parichayam Cafe and Restaurant, Kadiri Highway, near MITS College, Angallu, Kurabala Kota, Andhra Pradesh 517326<br>
+Phone: <a href="tel:+919347209229">93472 09229</a>, <a href="tel:+916281665773">62816 65773</a> · <a href="https://wa.me/919347209229">WhatsApp</a></p>
+<div class="map"><iframe title="Parichayam Restaurant on Google Maps" src="https://www.google.com/maps?q=Parichayam+Cafe+and+Restaurant,+Kadiri+Hwy,+near+Mits+College,+Angallu,+Kurabala+Kota,+Andhra+Pradesh+517326&amp;z=16&amp;output=embed" loading="lazy" referrerpolicy="no-referrer-when-downgrade" allowfullscreen></iframe></div>
+<a class="btn dir" href="https://www.google.com/maps/dir/?api=1&amp;destination=Parichayam+Cafe+and+Restaurant,+Kadiri+Hwy,+near+Mits+College,+Angallu,+Kurabala+Kota,+Andhra+Pradesh+517326" target="_blank" rel="noopener">Get directions</a>
+<a class="btn alt" href="https://maps.app.goo.gl/h8qSgLERyrqjnvzaA" target="_blank" rel="noopener">Reviews &amp; photos on Google</a>
 
 <div class="foot">
   <a href="/privacy-policy">Privacy Policy</a> · <a href="/terms">Terms of Use</a> · <a href="/delete-account">Delete your account</a>
 </div>
+<script>
+  // iPhone/iPad can't install the Android file, so they get the website button (same rule as /download).
+  if (/iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1 && !/Android/i.test(navigator.userAgent))) {
+    document.getElementById('cta-android').hidden = true; document.getElementById('cta-iphone').hidden = false;
+  }
+  fetch('/version.json', { cache: 'no-store' }).then(r => r.ok ? r.json() : null).then(v => {
+    if (v && v.versionName) document.getElementById('ver').textContent = 'Android app · version ' + v.versionName + (v.sizeMb ? ' · ' + v.sizeMb + ' MB' : '');
+  }).catch(() => {});
+</script>
 </body></html>

@@ -37,6 +37,7 @@
   <div class="card ios" id="iphone">
     <a class="btn" href="/app/">Order on iPhone</a>
     <div class="meta">Opens in Safari · no download needed</div>
+    <div class="meta">On Android? <a href="#" id="show-android">Download for Android</a></div>
     <h2>Keep it on your Home Screen</h2>
     <ol>
       <li>Tap <b>Order on iPhone</b> above.</li>
@@ -71,10 +72,13 @@
 </footer>
 <script>
   // iPhone/iPad: the Android file can't be installed, so show the web app instead.
-  if (/iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)) {
+  if (/iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1 && !/Android/i.test(navigator.userAgent))) {
     document.getElementById('iphone').style.display = 'block';
     document.querySelectorAll('.android').forEach(el => el.style.display = 'none');
   }
+  document.getElementById('show-android').addEventListener('click', (e) => {
+    e.preventDefault(); document.querySelectorAll('.android').forEach(el => el.style.display = ''); document.getElementById('dl').scrollIntoView({ behavior: 'smooth' });
+  });
   fetch('/version.json', { cache: 'no-store' }).then(r => r.ok ? r.json() : null).then(v => {
     if (v && v.versionName) document.getElementById('ver').textContent = 'Android app · version ' + v.versionName + (v.sizeMb ? ' · ' + v.sizeMb + ' MB' : '');
   }).catch(() => {});

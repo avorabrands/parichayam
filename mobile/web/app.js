@@ -654,7 +654,7 @@ function pOrder() {
       ${o.pickupCode ? `<div style="text-align:right"><div class="muted small">Pickup code</div><div class="code">${esc(o.pickupCode)}</div></div>` : ''}</div></div>` : ''}
     <div class="card"><h2>${o.type === 'DELIVERY' ? 'Delivery address' : 'Pickup'}</h2>
       <p class="small" style="margin:0">${o.type === 'DELIVERY' && o.address ? esc([o.address.hostel, o.address.line, o.address.landmark].filter(Boolean).join(', ')) : esc(R.address)}</p>
-      ${o.type === 'TAKEAWAY' ? `<p class="muted small">Pickup time: ${o.pickupTime ? time12(o.pickupTime) : 'As soon as ready'} · <a href="https://maps.google.com/?q=13.6318002,78.4823367" target="_blank" rel="noopener">Directions</a></p>` : ''}</div>
+      ${o.type === 'TAKEAWAY' ? `<p class="muted small">Pickup time: ${o.pickupTime ? time12(o.pickupTime) : 'As soon as ready'} · <a href="https://maps.app.goo.gl/h8qSgLERyrqjnvzaA" target="_blank" rel="noopener">Directions</a></p>` : ''}</div>
     <div class="card"><h2>Order summary</h2>
       ${(o.items || []).map((i) => `<div class="row"><span>${esc(i.name)} × ${i.qty}</span><span>${rs(i.price * i.qty)}</span></div>`).join('')}
       ${o.discount ? `<div class="row ok"><span>Coupon ${esc(o.couponCode || '')}</span><span>− ${rs(o.discount)}</span></div>` : ''}
