@@ -111,8 +111,10 @@ input:focus, textarea:focus, select:focus { outline: none; border-color: var(--f
 
 .empty { text-align: center; padding: 40px 16px; color: var(--muted); }
 .empty svg { width: 56px; height: 56px; opacity: .5; }
-.install { background: #E7F0EA; border-radius: 14px; padding: 12px 14px; margin: 0 0 12px; font-size: 14px; display: flex; gap: 10px; align-items: flex-start; }
-.install button { margin-left: auto; border: 0; background: none; font-size: 20px; color: var(--muted); padding: 0 4px; }
+.install { background: #E7F0EA; border: 1.5px solid #CFE0D5; border-radius: 16px; padding: 12px 14px; margin: 0 0 12px; font-size: 14px; display: grid; grid-template-columns: 44px 1fr auto; gap: 10px; align-items: start; }
+.install img { border-radius: 10px; }
+.install .x { border: 0; background: none; font-size: 22px; line-height: 1; color: var(--muted); padding: 0 2px; }
+.install .btn { margin-top: 4px; padding: 11px; }
 
 .cartbar { position: fixed; left: 12px; right: 12px; bottom: calc(70px + var(--safe-b)); z-index: 25; max-width: 696px; margin: 0 auto; display: flex; align-items: center; justify-content: space-between; background: var(--forest); color: #fff; border-radius: 16px; padding: 12px 16px; box-shadow: 0 8px 24px rgba(0,0,0,.25); }
 .cartbar strong, .cartbar small { display: block; }
@@ -128,3 +130,11 @@ input:focus, textarea:focus, select:focus { outline: none; border-color: var(--f
 @keyframes spin { to { transform: rotate(360deg); } }
 /* reCAPTCHA's floating badge covers the tab bar; the required notice is shown on the login screen instead. */
 .grecaptcha-badge { visibility: hidden; }
+/* maps */
+.map { height: 240px; border-radius: 14px; overflow: hidden; background: #E8E4D8; z-index: 0; }
+.map-pick { position: relative; }
+.map-pick .map { height: 280px; }
+.center-pin { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -100%); font-size: 36px; pointer-events: none; z-index: 500; filter: drop-shadow(0 2px 2px rgba(0,0,0,.35)); }
+.pin { background: none; border: 0; }
+.pin span { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50% 50% 50% 0; transform: rotate(-45deg); border: 2px solid #fff; box-shadow: 0 2px 6px rgba(0,0,0,.35); font-size: 17px; }
+.pin i { transform: rotate(45deg); font-style: normal; }

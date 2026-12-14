@@ -122,6 +122,9 @@ function route() {
   // A logged-in customer must finish their profile (name, and a mobile number for Google logins) before ordering.
   if (needsProfile() && !['profile-edit', 'login'].includes(cur.name)) { location.replace('#/profile-edit/required'); return; }
   const pages = { menu: pMenu, cart: pCart, login: pLogin, orders: pOrders, order: pOrder, profile: pProfile, 'profile-edit': pProfileEdit, addresses: pAddresses, 'address-new': pAddressNew };
+  if (cur.name !== 'order') stopTrack();
+  // Wait for Firebase to restore the login before showing pages that need it (a direct link would otherwise bounce to login).
+  if (S.user === undefined && ['profile-edit', 'addresses', 'address-new', 'order', 'login'].includes(cur.name)) { view().innerHTML = spinner(); renderChrome(); return; }
   (pages[cur.name] || pMenu)();
   renderChrome();
 }
@@ -167,11 +170,46 @@ function bindQty(root) {
     l.qty--; if (l.qty <= 0) cart = cart.filter((x) => x !== l); saveCart(); route();
   }));
 }
+// ------------------------------------------------------------------ add to home screen
+// Chrome/Edge on Android and computers offer a one-tap install (beforeinstallprompt). iPhone browsers don't,
+// so there we show the Share › Add to Home Screen steps. Hidden once the site runs from the Home Screen.
+let installEvt = null;
+window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEvt = e; if (['menu', 'profile'].includes(cur.name)) route(); });
+window.addEventListener('appinstalled', () => { installEvt = null; store.set('installed', true); toast('Parichayam is on your Home Screen'); route(); });
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/app/sw.js', { scope: '/app/' }).catch(() => {});
+const UA = navigator.userAgent;
+const isIOS = /iphone|ipad|ipod/i.test(UA) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1 && !/android/i.test(UA));
+const isAndroid = /android/i.test(UA);
+const isStandalone = () => window.navigator.standalone || matchMedia('(display-mode: standalone)').matches;
+function installSteps() {
+  if (isIOS) {
+    const where = /CriOS|EdgiOS|FxiOS/.test(UA) ? 'the Share button <b>⬆︎</b> at the top right (next to the address bar)' : 'the Share button <b>⬆︎</b> at the bottom of Safari';
+    return `Tap ${where}, scroll down and tap <b>Add to Home Screen</b>, then <b>Add</b>.`;
+  }
+  if (isAndroid) return 'Tap the <b>⋮</b> menu at the top right of Chrome, then <b>Add to Home screen</b> (or <b>Install app</b>), then <b>Install</b>.';
+  return 'In Chrome or Edge, click the install icon at the right end of the address bar.';
+}
+function canOfferInstall() { return !isStandalone() && (installEvt || isIOS || isAndroid); }
 function installHint() {
-  const standalone = window.navigator.standalone || matchMedia('(display-mode: standalone)').matches;
-  const ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
-  if (standalone || !ios || store.get('hideInstall', false)) return '';
-  return `<div class="install" id="install"><div>📲 <b>Add to your Home Screen</b><br><span class="small">Tap the Share button <b>⬆︎</b> in Safari, then <b>Add to Home Screen</b>. Parichayam will open like an app.</span></div><button aria-label="Close">×</button></div>`;
+  if (!canOfferInstall()) return '';
+  const hiddenAt = store.get('hideInstallAt', 0);
+  if (Date.now() - hiddenAt < 3 * 86400000) return ''; // closed recently: show again after 3 days
+  return `<div class="install" id="install"><img src="/app/icon-192.png" alt="" width="44" height="44">
+    <div><b>Add Parichayam to your Home Screen</b><br><span class="small">Opens like an app, one tap to order.</span>
+      ${installEvt ? '' : `<div class="small" style="margin-top:6px">${installSteps()}</div>`}</div>
+    <button class="x" aria-label="Close">×</button>
+    ${installEvt ? '<button class="btn" id="doinstall" style="grid-column:1/-1">Add to Home Screen</button>' : ''}</div>`;
+}
+async function doInstall() {
+  if (!installEvt) return;
+  installEvt.prompt();
+  const r = await installEvt.userChoice.catch(() => null);
+  if (r?.outcome === 'accepted') installEvt = null;
+  route();
+}
+function bindInstall() {
+  $('#install .x')?.addEventListener('click', () => { store.set('hideInstallAt', Date.now()); $('#install').remove(); });
+  view().querySelectorAll('#doinstall, #doinstall2').forEach((b) => b.addEventListener('click', doInstall));
 }
 function pMenu() {
   setTitle(null);
@@ -195,7 +233,7 @@ function pMenu() {
   const se = $('#search');
   se.addEventListener('input', () => { S.search = se.value; const pos = se.selectionStart; pMenu(); const n = $('#search'); n.focus(); n.setSelectionRange(pos, pos); });
   view().querySelectorAll('[data-f]').forEach((b) => b.addEventListener('click', () => { S.filter = b.dataset.f; pMenu(); }));
-  $('#install button')?.addEventListener('click', () => { store.set('hideInstall', true); $('#install').remove(); });
+  bindInstall();
   bindQty(view());
 }
 
@@ -362,7 +400,8 @@ function pProfile() {
   setTitle(null);
   if (S.user === undefined) { view().innerHTML = spinner(); return; }
   if (!S.user) {
-    view().innerHTML = `<div class="empty"><h2>Your profile</h2><p>Log in to see your orders, addresses and details.</p><a class="btn" href="#/login/profile">Log in</a></div>${contactCard()}`;
+    view().innerHTML = `<div class="empty"><h2>Your profile</h2><p>Log in to see your orders, addresses and details.</p><a class="btn" href="#/login/profile">Log in</a></div>${installCard()}${contactCard()}`;
+    bindInstall();
     return;
   }
   const p = S.profile || {};
@@ -373,9 +412,16 @@ function pProfile() {
       <a class="btn line" href="#/profile-edit">Edit profile</a></div>
     <div class="card"><a class="row" href="#/orders" style="text-decoration:none;color:inherit"><b>My orders</b><span>›</span></a>
       <a class="row" href="#/addresses" style="text-decoration:none;color:inherit"><b>Saved addresses</b><span>›</span></a></div>
+    ${installCard()}
     ${contactCard()}
     <button class="btn danger" id="logout">Log out</button>`;
+  bindInstall();
   $('#logout').addEventListener('click', async () => { if (confirm('Log out? Your cart stays on this phone.')) { await signOut(auth); location.hash = '#/'; } });
+}
+function installCard() {
+  if (!canOfferInstall()) return '';
+  return `<div class="card"><h2>📲 Add to Home Screen</h2><p class="muted small" style="margin:0">Keep Parichayam on your phone like an app.</p>
+    ${installEvt ? '<button class="btn" id="doinstall2">Add to Home Screen</button>' : `<p class="small" style="margin-bottom:0">${installSteps()}</p>`}</div>`;
 }
 function contactCard() {
   return `<div class="card"><h2>Parichayam Restaurant</h2><p class="muted small">${esc(R.address)}<br>Open every day, 11 AM – 11 PM</p>
@@ -415,6 +461,43 @@ function pProfileEdit() {
   });
 }
 
+// ------------------------------------------------------------------ maps
+// Free OpenStreetMap tiles through Leaflet (no API key, no billing). Loaded on first use only.
+const RLAT = 13.6318002, RLNG = 78.4823367;
+let leafletP = null;
+function leaflet() {
+  if (window.L) return Promise.resolve(window.L);
+  leafletP ??= new Promise((ok, fail) => {
+    const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css';
+    css.integrity = 'sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY='; css.crossOrigin = '';
+    const js = document.createElement('script'); js.src = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js';
+    js.integrity = 'sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo='; js.crossOrigin = '';
+    js.onload = () => ok(window.L); js.onerror = () => { leafletP = null; fail(new Error('Map could not load')); };
+    document.head.append(css, js);
+  });
+  return leafletP;
+}
+function baseMap(L, el, center, zoom) {
+  const map = L.map(el, { zoomControl: false, attributionControl: true }).setView(center, zoom);
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(map);
+  L.control.zoom({ position: 'bottomright' }).addTo(map);
+  return map;
+}
+const pinIcon = (L, emoji, color) => L.divIcon({ className: 'pin', html: `<span style="background:${color}"><i>${emoji}</i></span>`, iconSize: [36, 36], iconAnchor: [18, 36] });
+function decodePolyline(str) {
+  const pts = []; let i = 0, lat = 0, lng = 0;
+  while (i < str.length) {
+    for (const k of [0, 1]) {
+      let b, shift = 0, res = 0;
+      do { b = str.charCodeAt(i++) - 63; res |= (b & 0x1f) << shift; shift += 5; } while (b >= 0x20);
+      const d = res & 1 ? ~(res >> 1) : res >> 1; if (k) lng += d; else lat += d;
+    }
+    pts.push([lat / 1e5, lng / 1e5]);
+  }
+  return pts;
+}
+const kmFrom = (lat, lng) => Math.hypot((lat - RLAT) * 111, (lng - RLNG) * 111 * Math.cos(RLAT * Math.PI / 180));
+
 // ------------------------------------------------------------------ addresses
 function pAddresses() {
   setTitle('Saved addresses');
@@ -434,7 +517,9 @@ function pAddressNew() {
   const back = cur.arg === 'cart' ? '#/cart' : '#/addresses';
   let loc = null;
   view().innerHTML = `<div class="card">
-    <button class="btn line" id="locate" style="margin-top:0">📍 Use my current location</button><p class="small" id="locmsg"></p>
+    <div class="map-pick"><div id="amap" class="map"></div><div class="center-pin">📍</div></div>
+    <p class="muted small" style="margin:6px 0 0">Move the map so the pin is on your building.</p>
+    <button class="btn line" id="locate">◎ Use my current location</button><p class="small" id="locmsg"></p>
     <div class="pills" id="labels">${['Home', 'Hostel', 'PG', 'Work'].map((l, i) => `<button class="pill${i === 0 ? ' on' : ''}" data-l="${l}">${l}</button>`).join('')}</div>
     <label class="field"><span>Hostel / building, room or house no. *</span><input type="text" id="ahostel" maxlength="120"></label>
     <label class="field"><span>Area / street *</span><input type="text" id="aline" maxlength="300"></label>
@@ -444,20 +529,31 @@ function pAddressNew() {
     <p class="err" id="aerr"></p><button class="btn" id="asave">Save address</button></div>`;
   let label = 'Home';
   view().querySelectorAll('[data-l]').forEach((b) => b.addEventListener('click', () => { label = b.dataset.l; view().querySelectorAll('[data-l]').forEach((x) => x.classList.toggle('on', x === b)); }));
+  let pickMap = null;
+  const showDistance = () => {
+    if (!loc) return;
+    const m = $('#locmsg'); if (!m) return;
+    const km = kmFrom(loc.lat, loc.lng), max = S.settings.maxRadiusKm ?? 5;
+    m.className = km > max ? 'err small' : 'ok small';
+    m.textContent = `✓ Pin set (${km.toFixed(1)} km from Parichayam)` + (km > max ? `. This is outside our ${max} km delivery area; you can still choose takeaway.` : '');
+  };
+  leaflet().then((L) => {
+    if (!$('#amap')) return;
+    pickMap = baseMap(L, 'amap', [RLAT, RLNG], 15);
+    pickMap.on('moveend', () => { if (!pickMap._userMoved) return; const c = pickMap.getCenter(); loc = { lat: c.lat, lng: c.lng }; showDistance(); });
+    pickMap.on('dragstart zoomstart', () => { pickMap._userMoved = true; });
+  }).catch(() => { $('#amap').outerHTML = '<p class="err small">The map could not load. Use "Use my current location" instead.</p>'; });
   $('#locate').addEventListener('click', () => {
     const m = $('#locmsg');
     if (!navigator.geolocation) { m.className = 'err small'; m.textContent = 'Location is not available in this browser.'; return; }
     m.className = 'muted small'; m.textContent = 'Finding your location…';
     navigator.geolocation.getCurrentPosition(async (p) => {
       loc = { lat: p.coords.latitude, lng: p.coords.longitude };
-      const R0 = S.settings.restaurantLat ?? 13.6318002, L0 = S.settings.restaurantLng ?? 78.4823367;
-      const km = Math.hypot((loc.lat - R0) * 111, (loc.lng - L0) * 111 * Math.cos(R0 * Math.PI / 180));
-      const max = S.settings.maxRadiusKm ?? 5;
-      m.className = km > max ? 'err small' : 'ok small';
-      m.textContent = `✓ Location added (${km.toFixed(1)} km from Parichayam)` + (km > max ? `. This is outside our ${max} km delivery area; you can still choose takeaway.` : '');
+      if (pickMap) { pickMap._userMoved = true; pickMap.setView([loc.lat, loc.lng], 18); }
+      showDistance();
     }, (e) => {
       m.className = 'err small';
-      m.textContent = e.code === 1 ? 'Location permission is off. On iPhone: Settings › Privacy & Security › Location Services › Safari Websites › While Using, then try again.' : 'Could not find your location. Please try again outdoors or near a window.';
+      m.textContent = e.code === 1 ? 'Location permission is off. You can move the map to your building instead. To allow it: in Chrome tap the icon left of the address › Permissions › Location; on iPhone: Settings › Privacy & Security › Location Services › Safari Websites › While Using, then try again.' : 'Could not find your location. Move the map so the pin is on your building.';
     }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 });
   });
   $('#asave').addEventListener('click', async () => {
@@ -465,7 +561,7 @@ function pAddressNew() {
       label, hostel: $('#ahostel').value.trim(), line: $('#aline').value.trim(), landmark: $('#alandmark').value.trim(),
       name: $('#aname').value.trim(), phone: normMobile($('#aphone').value) || '', lat: loc?.lat ?? null, lng: loc?.lng ?? null,
     };
-    const e = !loc ? 'Tap "Use my current location" so the delivery partner can find you.' : !a.hostel || !a.line ? 'Enter the building/room and area.' : a.name.length < 2 ? 'Enter the receiver name.' : !a.phone ? 'Enter a valid 10-digit mobile number.' : '';
+    const e = !loc ? 'Move the map to your building or tap "Use my current location".' : !a.hostel || !a.line ? 'Enter the building/room and area.' : a.name.length < 2 ? 'Enter the receiver name.' : !a.phone ? 'Enter a valid 10-digit mobile number.' : '';
     if (e) { $('#aerr').textContent = e; return; }
     $('#asave').disabled = true;
     try {
@@ -493,7 +589,37 @@ function pOrders() {
       <div class="muted small">${(o.items || []).map((i) => `${esc(i.name)} × ${i.qty}`).join(', ')}</div>
       <div class="row small"><span class="muted">${fmtTime(o.createdAt)} · ${o.type === 'DELIVERY' ? 'Delivery' : 'Takeaway'}</span><b>${rs(o.total)}</b></div></a>`).join('');
 }
-let orderUnsub = null, orderLive = null;
+let orderUnsub = null, orderLive = null, track = null;
+function stopTrack() { track?.unsubs.forEach((f) => f()); track?.map?.remove(); track = null; }
+function orderMap(o) {
+  const el = $('#omap'); if (!el) return;
+  const home = o.address?.lat != null ? [o.address.lat, o.address.lng] : null;
+  if (track && track.id === o.id && track.el === el) return;
+  stopTrack();
+  const t = track = { id: o.id, el, unsubs: [], map: null, rider: null, route: null, riderPos: null };
+  leaflet().then((L) => {
+    if (track !== t || !document.body.contains(el)) return;
+    const map = t.map = baseMap(L, el, home || [RLAT, RLNG], 15);
+    const shop = L.marker([RLAT, RLNG], { icon: pinIcon(L, '🍽️', '#0F3D2A'), title: 'Parichayam Restaurant' }).addTo(map);
+    if (home) L.marker(home, { icon: pinIcon(L, '🏠', '#B3261E'), title: 'Delivery address' }).addTo(map);
+    const fit = () => { const pts = [home, t.riderPos || [RLAT, RLNG]].filter(Boolean); if (pts.length > 1) map.fitBounds(pts, { padding: [40, 40], maxZoom: 17 }); };
+    const line = home ? L.polyline([[RLAT, RLNG], home], { color: '#0F3D2A', weight: 4, dashArray: '8 8', opacity: 0.8 }).addTo(map) : null;
+    fit();
+    if (o.status !== 'OUT_FOR_DELIVERY') return;
+    t.unsubs.push(onSnapshot(doc(db, 'deliveryRoutes', o.id), (s) => {
+      const p = s.data()?.polyline; if (!p || !home) return;
+      t.route?.remove(); line?.remove();
+      t.route = L.layerGroup([L.polyline(decodePolyline(p), { color: '#fff', weight: 9 }), L.polyline(decodePolyline(p), { color: '#0F3D2A', weight: 5 })]).addTo(map);
+    }, () => {}));
+    t.unsubs.push(onSnapshot(doc(db, 'riderLocations', o.id), (s) => {
+      const d = s.data(); if (!d || d.lat == null) return;
+      const first = !t.riderPos; t.riderPos = [d.lat, d.lng];
+      if (!t.rider) { t.rider = L.marker(t.riderPos, { icon: pinIcon(L, '🛵', '#C9A24B'), title: 'Delivery partner', zIndexOffset: 1000 }).addTo(map); shop.setOpacity(0.6); }
+      else t.rider.setLatLng(t.riderPos);
+      if (first) fit();
+    }, () => {}));
+  }).catch(() => { el.remove(); });
+}
 function pOrder() {
   setTitle('Order');
   if (!S.user) { location.replace('#/login/profile'); return; }
@@ -504,7 +630,7 @@ function pOrder() {
       () => { orderLive = { id, data: 'missing' }; if (cur.name === 'order') pOrder(); });
   }
   const o = orderLive.data;
-  if (!o) { view().innerHTML = spinner(); return; }
+  if (!o) { stopTrack(); view().innerHTML = spinner(); return; }
   if (o === 'missing') { view().innerHTML = '<div class="empty"><h2>Order not found</h2></div>'; return; }
   setTitle(`Order #${o.number}`);
   const steps = o.type === 'DELIVERY' ? ['PLACED', 'PREPARING', 'OUT_FOR_DELIVERY', 'COMPLETED'] : ['PLACED', 'PREPARING', 'READY', 'COMPLETED'];
@@ -521,6 +647,7 @@ function pOrder() {
     <div class="card"><div class="row"><h2 style="margin:0">${esc(STATUS[o.status] || o.status)}</h2>${badge(o)}</div>
       ${o.status !== 'CANCELLED' ? `<div class="track">${steps.map((_, i) => `<i class="${rank >= i ? 'on' : ''}"></i>`).join('')}</div><div class="track-l">${labels.map((l) => `<span>${l}</span>`).join('')}</div>` : ''}
       <p style="margin-bottom:0">${esc(msg)}</p>
+      ${o.type === 'DELIVERY' && !['COMPLETED', 'CANCELLED'].includes(o.status) ? '<div id="omap" class="map" style="margin-top:12px"></div>' : ''}
       ${o.riderPhone && o.status === 'OUT_FOR_DELIVERY' ? `<a class="btn line" href="tel:${esc(o.riderPhone)}">📞 Call delivery partner</a>` : ''}</div>
     ${o.type === 'TAKEAWAY' && active ? `<div class="code-box"><div class="small">At the counter, tell your <b>name</b> or <b>pickup code</b></div>
       <div class="row"><div><div class="muted small">Name</div><b style="font-size:18px">${esc(o.customerName)}</b></div>
@@ -536,6 +663,7 @@ function pOrder() {
       <p class="muted small">${o.type === 'DELIVERY' ? 'Cash / UPI on delivery' : 'Pay at pickup'} · Placed ${fmtTime(o.createdAt)}</p></div>
     <div class="row" style="gap:10px"><a class="btn line" style="margin:0" href="tel:${R.phone1}">📞 Call</a><a class="btn line" style="margin:0" target="_blank" rel="noopener" href="https://wa.me/${R.whatsapp}?text=${encodeURIComponent('Hi, about my order #' + o.number)}">💬 WhatsApp</a></div>
     ${o.status === 'PLACED' ? '<button class="btn danger" id="cancel">Cancel order</button>' : ''}`;
+  orderMap(o);
   $('#cancel')?.addEventListener('click', async () => {
     if (!confirm('Cancel this order?')) return;
     $('#cancel').disabled = true;
