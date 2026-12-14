@@ -1,0 +1,5 @@
+User-agent: *
+Allow: /
+Disallow: /parichayam-cafe.apk
+
+Sitemap: https://parichayam-cafe-d80a2.web.app/sitemap.xml
