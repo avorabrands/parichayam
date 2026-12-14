@@ -84,11 +84,20 @@ fun AppRoot(container: AppContainer, pendingIntent: MutableStateFlow<Intent?>) {
         val delivery by cartVm.delivery.collectAsState()
         val onboardingDone by container.prefs.onboardingDone.collectAsState(initial = null)
         val scope = rememberCoroutineScope()
+        // APK installs get no Play Store updates, so the app checks for a newer published version itself.
+        com.parichayam.cafe.ui.components.AppUpdatePrompt()
 
         val entry by nav.currentBackStackEntryAsState()
         val route = entry?.destination?.route
         val baseRoute = route?.substringBefore("?")
         val showTabs = TABS.any { it.route == baseRoute }
+
+        // Google logins must add a mobile number (and everyone a name) before using the app.
+        LaunchedEffect(user, profile, baseRoute) {
+            val p = profile ?: return@LaunchedEffect
+            if (user == null || user?.isDelivery == true || baseRoute == "register" || baseRoute == "login") return@LaunchedEffect
+            if (p.name.isBlank() || (authVm.needsMobile && p.mobile.isBlank())) nav.navigate("register")
+        }
 
         // Delivery partners get their own dashboard instead of the customer tabs.
         LaunchedEffect(user?.isDelivery, baseRoute) {
@@ -228,7 +237,7 @@ fun AppRoot(container: AppContainer, pendingIntent: MutableStateFlow<Intent?>) {
                     composable("my_profile") {
                         val ctx = androidx.compose.ui.platform.LocalContext.current
                         MyProfileScreen(profile, user?.phone.orEmpty(), addresses,
-                            onSave = { n, e -> authVm.saveProfile(n, e) },
+                            onSave = { n, e, m -> authVm.saveProfile(n, e, m) },
                             onUploadPhoto = { authVm.uploadPhoto(ctx, it) },
                             onRemovePhoto = { authVm.removePhoto() },
                             onEditAddress = { id -> nav.navigate("address" + (id?.let { "?id=$it" } ?: "")) },
@@ -237,7 +246,7 @@ fun AppRoot(container: AppContainer, pendingIntent: MutableStateFlow<Intent?>) {
                     composable("addresses") { AddressesScreen(profileVm, onBack = { nav.popBackStack() }, onEdit = { id -> nav.navigate("address" + (id?.let { "?id=$it" } ?: "")) }) }
                     composable("address?id={id}", arguments = listOf(navArgument("id") { type = NavType.StringType; nullable = true; defaultValue = null })) { e ->
                         AddressEditScreen(profileVm, e.arguments?.getString("id"), defaultName = profile?.name.orEmpty(),
-                            defaultPhone = (profile?.phone ?: user?.phone).orEmpty().takeLast(10), delivery = delivery, onBack = { nav.popBackStack() })
+                            defaultPhone = (profile?.contactPhone?.ifBlank { null } ?: user?.phone).orEmpty().takeLast(10), delivery = delivery, onBack = { nav.popBackStack() })
                     }
                     composable("notifications") { NotificationsScreen(profileVm, onBack = { nav.popBackStack() }, onOpenOrder = { nav.navigate("track/$it") }) }
                     composable("coupons") { CouponsScreen(profileVm, onBack = { nav.popBackStack() }, onUse = { code -> cartVm.applyCoupon(code); nav.navigate("cart") }) }
@@ -295,6 +304,7 @@ private fun androidx.navigation.NavGraphBuilder.adminGraph(nav: NavHostControlle
     composable("admin/item?id={id}", arguments = listOf(navArgument("id") { type = NavType.StringType; nullable = true; defaultValue = null })) { e ->
         val v = vm(); StaffGuard(v, adminOnly = true, onBack = back) { AdminItemEditScreen(v, e.arguments?.getString("id"), onBack = back) }
     }
+    composable("admin/admins") { val v = vm(); StaffGuard(v, adminOnly = true, onBack = back) { AdminAdminsScreen(v, onBack = back) } }
     composable("admin/partners") { val v = vm(); StaffGuard(v, adminOnly = true, onBack = back) { AdminPartnersScreen(v, onBack = back) } }
     composable("admin/delivery") { val v = vm(); StaffGuard(v, adminOnly = true, onBack = back) { AdminDeliveryScreen(v, onBack = back) } }
     composable("admin/coupons") { val v = vm(); StaffGuard(v, adminOnly = true, onBack = back) { AdminCouponsScreen(v, onBack = back) } }

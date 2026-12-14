@@ -10,6 +10,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
 import android.Manifest
 import android.annotation.SuppressLint
+import android.widget.Toast
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -82,7 +83,10 @@ fun ProfileScreen(
                         Text("Log in to order and track", style = MaterialTheme.typography.bodySmall, color = Muted)
                     } else {
                         Text(profile?.name?.ifBlank { null } ?: "Your profile", style = MaterialTheme.typography.headlineSmall)
-                        Text(user.phone ?: "", style = MaterialTheme.typography.bodyMedium, color = Muted)
+                        val shownPhone = user.phone?.ifBlank { null } ?: profile?.mobile?.ifBlank { null }?.let { "+91 $it" }
+                        Text(shownPhone ?: "Add your mobile number", style = MaterialTheme.typography.bodyMedium,
+                            color = if (shownPhone == null) MaterialTheme.colorScheme.error else Muted)
+                        profile?.email?.ifBlank { null }?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Muted) }
                     }
                 }
                 if (user == null) GoldButton("Log in", onLogin) else IconButton(onClick = onEditProfile) { Icon(Icons.Outlined.Edit, "Edit profile", tint = Forest) }
@@ -109,6 +113,7 @@ fun ProfileScreen(
             ListRow(Icons.Outlined.FavoriteBorder, "Favourite foods", null, { onNavigate("favourites") })
             ListRow(Icons.Outlined.LocalOffer, "Coupons", null, { onNavigate("coupons") })
             ListRow(Icons.Outlined.Notifications, "Notifications", null, { onNavigate("notifications") })
+            NotificationSwitchRow()
             ListRow(Icons.Outlined.EventSeat, "My bookings", null, { onNavigate("my_bookings") })
         }
         section("Theme")
@@ -155,6 +160,36 @@ fun ProfileScreen(
 }
 
 /** Round profile photo, or the first letter of the name when there is no photo. */
+/** Shows whether order alerts can reach this phone and fixes it in one tap (prompt, or Settings once blocked). */
+@Composable
+private fun NotificationSwitchRow() {
+    val context = LocalContext.current
+    var allowed by remember { mutableStateOf(context.notificationsAllowed()) }
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(lifecycle) {
+        val obs = androidx.lifecycle.LifecycleEventObserver { _, e -> if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME) allowed = context.notificationsAllowed() }
+        lifecycle.addObserver(obs); onDispose { lifecycle.removeObserver(obs) }
+    }
+    val prompt = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        allowed = context.notificationsAllowed()
+        if (!ok) context.openNotificationSettings()
+    }
+    fun turnOn() {
+        if (android.os.Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
+            prompt.launch(Manifest.permission.POST_NOTIFICATIONS)
+        else context.openNotificationSettings()
+    }
+    ListItem(
+        headlineContent = { Text("Order alerts on this phone") },
+        supportingContent = { Text(if (allowed) "On — you'll get a notification when your order status changes" else "Off — you won't be told when your order is ready or on the way",
+            color = if (allowed) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error) },
+        leadingContent = { Icon(if (allowed) Icons.Outlined.NotificationsActive else Icons.Outlined.NotificationsOff, null) },
+        trailingContent = { Switch(checked = allowed, onCheckedChange = { if (it) turnOn() else context.openNotificationSettings() }) },
+        modifier = Modifier.padding(horizontal = 4.dp),
+        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+    )
+}
+
 @Composable
 fun ProfileAvatar(profile: UserProfile?, size: androidx.compose.ui.unit.Dp, modifier: Modifier = Modifier) {
     Surface(shape = RoundedCornerShape(50), color = GreenTint, modifier = modifier.size(size)) {
@@ -171,7 +206,7 @@ fun MyProfileScreen(
     profile: UserProfile?,
     phone: String,
     addresses: List<Address>,
-    onSave: suspend (String, String) -> String?,
+    onSave: suspend (name: String, email: String, mobile: String?) -> String?,
     onUploadPhoto: suspend (android.net.Uri) -> String?,
     onRemovePhoto: suspend () -> String?,
     onEditAddress: (String?) -> Unit,
@@ -179,6 +214,10 @@ fun MyProfileScreen(
 ) {
     var name by remember(profile?.name) { mutableStateOf(profile?.name.orEmpty()) }
     var email by remember(profile?.email) { mutableStateOf(profile?.email.orEmpty()) }
+    // Phone logins have a verified number (locked). Google logins keep a mobile they typed in, which they can change.
+    val verifiedPhone = phone.isNotBlank()
+    var mobile by remember(profile?.mobile) { mutableStateOf(profile?.mobile.orEmpty()) }
+    val mobileOk = verifiedPhone || normalizeIndianMobile(mobile) != null
     var saving by remember { mutableStateOf(false) }
     var uploading by remember { mutableStateOf(false) }
     var photoMenu by remember { mutableStateOf(false) }
@@ -186,7 +225,8 @@ fun MyProfileScreen(
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val emailOk = email.isBlank() || android.util.Patterns.EMAIL_ADDRESS.matcher(email.trim()).matches()
-    val changed = name.trim() != profile?.name.orEmpty() || email.trim() != profile?.email.orEmpty()
+    val changed = name.trim() != profile?.name.orEmpty() || email.trim() != profile?.email.orEmpty() ||
+        (!verifiedPhone && normalizeIndianMobile(mobile) != profile?.mobile?.ifBlank { null })
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) scope.launch {
             uploading = true; error = onUploadPhoto(uri); uploading = false
@@ -225,9 +265,14 @@ fun MyProfileScreen(
             OutlinedTextField(name, { name = it.take(60) }, label = { Text("Full name") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
                 leadingIcon = { Icon(Icons.Outlined.Person, null) })
             Spacer(Modifier.height(12.dp))
-            OutlinedTextField(phone, {}, label = { Text("Mobile number") }, singleLine = true, readOnly = true, enabled = false, modifier = Modifier.fillMaxWidth(),
+            if (verifiedPhone) OutlinedTextField(phone, {}, label = { Text("Mobile number") }, singleLine = true, readOnly = true, enabled = false, modifier = Modifier.fillMaxWidth(),
                 leadingIcon = { Icon(Icons.Outlined.Call, null) }, trailingIcon = { Icon(Icons.Outlined.Lock, "Can't be changed", Modifier.size(18.dp)) },
                 supportingText = { Text("This is the number you log in with") })
+            else OutlinedTextField(mobile, { mobile = it.filter(Char::isDigit).take(10) }, label = { Text("Mobile number *") }, singleLine = true,
+                prefix = { Text("+91 ") }, isError = !mobileOk, modifier = Modifier.fillMaxWidth(),
+                leadingIcon = { Icon(Icons.Outlined.Call, null) },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                supportingText = { Text(if (mobileOk) "Required, so the restaurant and delivery partner can call you" else "Enter a valid 10-digit mobile number") })
             Spacer(Modifier.height(4.dp))
             OutlinedTextField(email, { email = it.take(80) }, label = { Text("Email (optional)") }, singleLine = true, isError = !emailOk, modifier = Modifier.fillMaxWidth(),
                 leadingIcon = { Icon(Icons.Outlined.Email, null) },
@@ -236,8 +281,12 @@ fun MyProfileScreen(
             error?.let { Spacer(Modifier.height(8.dp)); ErrorBanner(it) }
             message?.let { Spacer(Modifier.height(8.dp)); InfoBanner(it) }
             Spacer(Modifier.height(12.dp))
-            PrimaryButton("Save changes", enabled = changed && name.trim().length >= 2 && emailOk, loading = saving, onClick = {
-                scope.launch { saving = true; message = null; error = onSave(name, email); saving = false; if (error == null) message = "Profile saved" }
+            PrimaryButton("Save changes", enabled = changed && name.trim().length >= 2 && emailOk && mobileOk, loading = saving, onClick = {
+                scope.launch {
+                    saving = true; message = null
+                    error = onSave(name, email, if (verifiedPhone) null else normalizeIndianMobile(mobile))
+                    saving = false; if (error == null) message = "Profile saved"
+                }
             })
 
             Spacer(Modifier.height(28.dp))
@@ -278,6 +327,7 @@ fun MyProfileScreen(
 @Composable
 fun AddressesScreen(vm: ProfileViewModel, onBack: () -> Unit, onEdit: (String?) -> Unit) {
     val list by vm.addresses.collectAsState()
+    val context = LocalContext.current
     var deleting by remember { mutableStateOf<Address?>(null) }
     Scaffold(topBar = { BackTopBar("Saved addresses", onBack) }, floatingActionButton = {
         ExtendedFloatingActionButton(onClick = { onEdit(null) }, icon = { Icon(Icons.Outlined.AddLocationAlt, null) }, text = { Text("Add address") })
@@ -302,7 +352,7 @@ fun AddressesScreen(vm: ProfileViewModel, onBack: () -> Unit, onEdit: (String?) 
     }
     deleting?.let { a ->
         AlertDialog(onDismissRequest = { deleting = null }, title = { Text("Delete this address?") }, text = { Text(a.oneLine) },
-            confirmButton = { TextButton(onClick = { vm.deleteAddress(a.id); deleting = null }) { Text("Delete") } },
+            confirmButton = { TextButton(onClick = { vm.deleteAddress(a.id); deleting = null; Toast.makeText(context, "Address deleted", Toast.LENGTH_SHORT).show() }) { Text("Delete", color = MaterialTheme.colorScheme.error) } },
             dismissButton = { TextButton(onClick = { deleting = null }) { Text("Cancel") } })
     }
 }
@@ -321,21 +371,16 @@ fun AddressEditScreen(vm: ProfileViewModel, id: String?, defaultName: String, de
     var landmark by remember { mutableStateOf(existing?.landmark.orEmpty()) }
     var lat by remember { mutableStateOf(existing?.lat) }
     var lng by remember { mutableStateOf(existing?.lng) }
-    var locating by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
-
-    suspend fun locate() {
-        locating = true
-        try {
-            val loc = LocationServices.getFusedLocationProviderClient(context).getCurrentLocation(Priority.PRIORITY_HIGH_ACCURACY, null).await()
-            if (loc != null) { lat = loc.latitude; lng = loc.longitude } else error = "Couldn't get your location. Turn on GPS and try again."
-        } catch (e: Exception) { error = "Couldn't get your location. Turn on GPS and try again." }
-        locating = false
+    var needsSettings by remember { mutableStateOf(false) }
+    val locator = rememberCurrentLocation { r ->
+        when (r) {
+            is LocateResult.Found -> { lat = r.lat; lng = r.lng; error = null; needsSettings = false }
+            is LocateResult.Failed -> { error = r.message; needsSettings = r.needsSettings }
+        }
     }
-    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { granted ->
-        if (granted.values.any { it }) scope.launch { locate() } else error = "Location permission denied. You can still pin your location on the map."
-    }
+    val locating = locator.busy
 
     Scaffold(topBar = { BackTopBar(if (existing == null) "Add address" else "Edit address", onBack) }) { pad ->
         Column(Modifier.padding(pad).imePadding().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -354,14 +399,12 @@ fun AddressEditScreen(vm: ProfileViewModel, id: String?, defaultName: String, de
                     Text("Delivery location", style = MaterialTheme.typography.titleMedium)
                     Text("Needed to check the distance from the restaurant.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Spacer(Modifier.height(10.dp))
-                    OutlinedButton(onClick = {
-                        val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
-                            ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
-                        if (granted) scope.launch { locate() } else permission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
-                    }, modifier = Modifier.fillMaxWidth().height(50.dp), enabled = !locating) {
+                    OutlinedButton(onClick = { error = null; needsSettings = false; locator.request() },
+                        modifier = Modifier.fillMaxWidth().height(50.dp), enabled = !locating) {
                         if (locating) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Icon(Icons.Filled.MyLocation, null)
-                        Spacer(Modifier.width(8.dp)); Text("Use my current location")
+                        Spacer(Modifier.width(8.dp)); Text(if (locating) "Finding your location…" else "Use my current location")
                     }
+                    if (needsSettings) TextButton(onClick = { context.openAppSettings() }) { Text("Open settings") }
                     if (BuildConfig.MAPS_ENABLED) {
                         Spacer(Modifier.height(12.dp))
                         Text("Or move the map to place the pin on your building", style = MaterialTheme.typography.bodySmall)

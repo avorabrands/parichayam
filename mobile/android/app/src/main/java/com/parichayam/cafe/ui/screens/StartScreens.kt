@@ -84,7 +84,7 @@ fun OnboardingScreen(onFinish: () -> Unit) {
     val slides = listOf(
         Slide("file:///android_asset/brand/hero.jpg", "Discover delicious food", "Authentic Hyderabadi dum biryani, starters and milkshakes from Parichayam's kitchen in Angallu."),
         Slide("file:///android_asset/menu/chicken-dum-biryani.jpg", "Order fresh food easily", "Browse the full menu, add to cart and pay by UPI, card or cash in a few taps."),
-        Slide("file:///android_asset/brand/spread.png", "Delivery or takeaway", "Free delivery within 3 km of Angallu, or pick up hot from the restaurant."),
+        Slide("file:///android_asset/brand/spread.png", "Delivery or takeaway", "Free delivery anywhere in Angallu, or pick up hot from the restaurant."),
     )
     val pager = rememberPagerState { slides.size }
     val scope = rememberCoroutineScope()
@@ -129,7 +129,7 @@ fun LoginScreen(vm: AuthViewModel, onBack: () -> Unit, onLoggedIn: (needsProfile
     var code by remember { mutableStateOf("") }
 
     LaunchedEffect(user, loaded, profile) {
-        if (user != null && loaded) { onLoggedIn(profile?.name.isNullOrBlank()); vm.reset() }
+        if (user != null && loaded) { onLoggedIn(profile?.name.isNullOrBlank() || (vm.needsMobile && profile?.mobile.isNullOrBlank())); vm.reset() }
     }
     // Our own SMS sender: Android asks once "Allow Parichayam to read this message?" and fills the code in.
     // Needs no SMS permission. (Firebase phone auth fills the code in by itself.)
@@ -171,7 +171,7 @@ fun LoginScreen(vm: AuthViewModel, onBack: () -> Unit, onLoggedIn: (needsProfile
                 BrandLogo(64.dp, GoldLight)
                 Spacer(Modifier.height(16.dp))
                 Text("Welcome to Parichayam", style = MaterialTheme.typography.headlineMedium, color = Color.White)
-                Text("Log in with your mobile number to order, track and book.", style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = .85f))
+                Text("Log in to order, track and book.", style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = .85f))
                 Spacer(Modifier.height(12.dp))
             }
         }
@@ -190,12 +190,28 @@ fun LoginScreen(vm: AuthViewModel, onBack: () -> Unit, onLoggedIn: (needsProfile
                 Spacer(Modifier.height(20.dp))
                 val valid = normalizeIndianMobile(phone) != null
                 PrimaryButton("Send OTP", onClick = { activity?.let { vm.sendCode(it, normalizeIndianMobile(phone)!!) } }, enabled = valid, loading = ui.loading)
-                if (tcUsable) {
+                val googleOn = remember { com.parichayam.cafe.data.repo.GoogleLogin.available(ctx) }
+                if (googleOn || tcUsable) {
                     Row(Modifier.fillMaxWidth().padding(vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                         HorizontalDivider(Modifier.weight(1f))
                         Text("  or  ", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         HorizontalDivider(Modifier.weight(1f))
                     }
+                }
+                if (googleOn) {
+                    OutlinedButton(
+                        onClick = { activity?.let { vm.googleLogin(it) } },
+                        enabled = !ui.loading,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth().height(52.dp),
+                    ) {
+                        Icon(androidx.compose.ui.res.painterResource(com.parichayam.cafe.R.drawable.ic_google), null, tint = Color.Unspecified, modifier = Modifier.size(20.dp))
+                        Spacer(Modifier.width(10.dp))
+                        Text("Continue with Google", style = MaterialTheme.typography.titleSmall)
+                    }
+                    if (tcUsable) Spacer(Modifier.height(10.dp))
+                }
+                if (tcUsable) {
                     OutlinedButton(
                         onClick = { activity?.let { com.parichayam.cafe.data.repo.TruecallerLogin.start(it, tcLauncher) } },
                         enabled = !ui.loading,
@@ -238,11 +254,26 @@ fun LoginScreen(vm: AuthViewModel, onBack: () -> Unit, onLoggedIn: (needsProfile
 @Composable
 fun RegisterScreen(vm: AuthViewModel, onDone: () -> Unit) {
     val profile by vm.profile.collectAsState()
-    var name by remember { mutableStateOf(profile?.name.orEmpty()) }
-    var email by remember { mutableStateOf(profile?.email.orEmpty()) }
+    // Google accounts bring a name and email; phone logins start empty.
+    val account = remember { com.parichayam.cafe.data.remote.Backend.takeIf { it.ready }?.auth?.currentUser }
+    var name by remember { mutableStateOf(profile?.name?.takeIf { it.isNotBlank() } ?: account?.displayName.orEmpty()) }
+    var email by remember { mutableStateOf(profile?.email?.takeIf { it.isNotBlank() } ?: account?.email.orEmpty()) }
+    val askMobile = remember { vm.needsMobile }
+    var mobile by remember { mutableStateOf(profile?.mobile.orEmpty()) }
+    val mobileOk = !askMobile || normalizeIndianMobile(mobile) != null
     var saving by remember { mutableStateOf(false) }
+    var finished by remember { mutableStateOf(false) }
+    // Profile arriving late (slow network): fill in what's saved, and leave if nothing is missing after all.
+    LaunchedEffect(profile) {
+        val p = profile ?: return@LaunchedEffect
+        if (mobile.isBlank() && p.mobile.isNotBlank()) mobile = p.mobile
+        if (name.isBlank() && p.name.isNotBlank()) name = p.name
+        if (p.name.isNotBlank() && (!askMobile || p.mobile.isNotBlank()) && !saving && !finished) { finished = true; onDone() }
+    }
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
+    // Can't skip this step: name (and, for Google logins, mobile) are required to order.
+    androidx.activity.compose.BackHandler(enabled = profile?.name.isNullOrBlank() || (askMobile && profile?.mobile.isNullOrBlank())) { }
     val emailOk = email.isBlank() || android.util.Patterns.EMAIL_ADDRESS.matcher(email.trim()).matches()
 
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).systemBarsPadding().imePadding().verticalScroll(rememberScrollState()).padding(24.dp)) {
@@ -254,13 +285,26 @@ fun RegisterScreen(vm: AuthViewModel, onDone: () -> Unit) {
         OutlinedTextField(name, { name = it.take(60) }, label = { Text("Full name") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next))
         Spacer(Modifier.height(12.dp))
+        if (askMobile) {
+            OutlinedTextField(
+                mobile, { mobile = it.filter(Char::isDigit).take(10) }, label = { Text("Mobile number") }, prefix = { Text("+91 ") },
+                singleLine = true, isError = mobile.isNotEmpty() && !mobileOk, modifier = Modifier.fillMaxWidth(),
+                supportingText = { Text(if (mobile.isNotEmpty() && !mobileOk) "Enter a valid 10-digit mobile number" else "Required, so the restaurant and delivery partner can call you") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone, imeAction = ImeAction.Next),
+            )
+            Spacer(Modifier.height(12.dp))
+        }
         OutlinedTextField(email, { email = it.take(80) }, label = { Text("Email (optional)") }, singleLine = true, isError = !emailOk, modifier = Modifier.fillMaxWidth(),
             supportingText = { Text(if (emailOk) "For order receipts from the payment gateway" else "Enter a valid email or leave it empty") },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Done))
         error?.let { Spacer(Modifier.height(12.dp)); ErrorBanner(it) }
         Spacer(Modifier.height(24.dp))
-        PrimaryButton("Save", enabled = name.trim().length >= 2 && emailOk, loading = saving, onClick = {
-            scope.launch { saving = true; error = vm.saveProfile(name, email); saving = false; if (error == null) onDone() }
+        PrimaryButton("Save", enabled = name.trim().length >= 2 && emailOk && mobileOk, loading = saving, onClick = {
+            scope.launch {
+                saving = true
+                error = vm.saveProfile(name, email, if (askMobile) normalizeIndianMobile(mobile) else null)
+                saving = false; if (error == null && !finished) { finished = true; onDone() }
+            }
         })
     }
 }

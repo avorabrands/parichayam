@@ -28,7 +28,7 @@ or Vodafone Idea's).
 2. Register a **Header (sender ID)**, 6 letters, for example `PRCHYM`. Type: transactional/service.
 3. Register a **Content template**, category *Service Implicit* (OTP), for example:
 
-   `Your Parichayam Cafe login code is {#var#}. It is valid for 5 minutes. Do not share it with anyone.`
+   `Your Parichayam Restaurant login code is {#var#}. It is valid for 5 minutes. Do not share it with anyone.`
 
 Note your **Entity ID**, **Header** and **Template ID** from DLT.
 
@@ -87,7 +87,7 @@ Truecaller name is filled in (they can change it in Profile).
 
 1. Go to **sdk-console.truecaller.com** and sign up with your business details.
 2. **Create a new app → Android**:
-   - App name: Parichayam Cafe
+   - App name: Parichayam Restaurant
    - Package name: `com.parichayam.cafe`
    - SHA-1 fingerprints: the **Play Store signing SHA-1** (Play Console → App integrity),
      and for testing the debug SHA-1 `54:94:F0:39:A9:5B:24:7D:13:DE:1A:53:3B:BF:4D:BA:02:8A:18:B6`.

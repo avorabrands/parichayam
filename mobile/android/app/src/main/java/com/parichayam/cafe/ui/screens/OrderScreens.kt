@@ -94,18 +94,21 @@ fun TrackingScreen(
     var showRate by remember { mutableStateOf(false) }
     LaunchedEffect(initialMessage) { initialMessage?.let { snackbar.showSnackbar(it) } }
 
-    Scaffold(containerColor = Canvas, topBar = { BackTopBar(order?.let { "Order #${it.number}" } ?: "Order", onBack) }, snackbarHost = { SnackbarHost(snackbar) }) { pad ->
+    val isLive = order?.let { it.status.isActive && it.status != OrderStatus.AWAITING_PAYMENT } == true
+    Scaffold(
+        containerColor = Canvas, contentWindowInsets = if (isLive) WindowInsets(0) else ScaffoldDefaults.contentWindowInsets,
+        topBar = { if (!isLive) BackTopBar(order?.let { "Order #${it.number}" } ?: "Order", onBack) }, snackbarHost = { SnackbarHost(snackbar) },
+    ) { pad ->
         val o = order
         if (o == null) { LoadingBox(Modifier.padding(pad)); return@Scaffold }
-        val live = o.status.isActive && o.status != OrderStatus.AWAITING_PAYMENT
-        Column(Modifier.padding(pad).verticalScroll(rememberScrollState())) {
-        // Live orders: big map with a status sheet over it, like Zomato/Swiggy.
+        val live = isLive
+        // Live orders: status header, live map and cards, like food-delivery apps.
         if (live) {
             val rider by remember(o.id) { com.parichayam.cafe.delivery.LiveLocation.observe(o.id) }.collectAsState(initial = null)
             val route by remember(o.id) { com.parichayam.cafe.delivery.LiveLocation.route(o.id) }.collectAsState(initial = null)
-            LiveTrackingPanel(o, rider, route)
-        }
-        Column(Modifier.padding(horizontal = 16.dp).padding(top = if (live) 0.dp else 16.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            LiveOrderContent(o, rider, route, onBack, onCancel = if (o.status == OrderStatus.PLACED) ({ showCancel = true }) else null)
+        } else Column(Modifier.padding(pad).verticalScroll(rememberScrollState())) {
+        Column(Modifier.padding(horizontal = 16.dp).padding(top = 16.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             // Header card (finished or unpaid orders)
             if (!live) Card(colors = CardDefaults.cardColors(containerColor = HeroGreen, contentColor = Color.White), modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(20.dp)) {
@@ -206,6 +209,7 @@ fun TrackingScreen(
                         Text(o.address.oneLine, style = MaterialTheme.typography.bodyMedium)
                     } else {
                         Text("Pickup", style = MaterialTheme.typography.titleMedium)
+                        if (o.status.isActive && o.status != OrderStatus.AWAITING_PAYMENT) PickupProof(o)
                         Text(RestaurantInfo.ADDRESS, style = MaterialTheme.typography.bodyMedium)
                         Text("Pickup time: " + (o.pickupTime?.takeIf { it != "ASAP" }?.let { prettyTime(it) } ?: "As soon as ready"), style = MaterialTheme.typography.bodySmall)
                         TextButton(onClick = { context.openMaps() }, contentPadding = PaddingValues(0.dp)) { Text("Directions to restaurant") }
@@ -264,6 +268,30 @@ fun TrackingScreen(
                 confirmButton = { TextButton(onClick = { showRate = false; scope.launch { snackbar.showSnackbar(vm.rate(o, stars, comment) ?: "Thanks for your feedback!") } }) { Text("Submit") } },
                 dismissButton = { TextButton(onClick = { showRate = false }) { Text("Later") } },
             )
+        }
+    }
+}
+
+
+/** Takeaway: what the customer tells the counter to collect the order (their name, or the pickup code). */
+@Composable
+private fun PickupProof(o: com.parichayam.cafe.data.model.Order) {
+    Column(
+        Modifier.fillMaxWidth().padding(vertical = 8.dp)
+            .background(com.parichayam.cafe.ui.theme.GoldDark.copy(alpha = 0.12f), androidx.compose.foundation.shape.RoundedCornerShape(14.dp))
+            .padding(14.dp),
+    ) {
+        Text("At the counter, tell your name or pickup code", style = MaterialTheme.typography.bodyMedium)
+        Spacer(Modifier.height(8.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Name", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(o.customerName, style = MaterialTheme.typography.titleMedium)
+            }
+            if (!o.pickupCode.isNullOrBlank()) Column(horizontalAlignment = Alignment.End) {
+                Text("Pickup code", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(o.pickupCode, style = MaterialTheme.typography.headlineMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, letterSpacing = androidx.compose.ui.unit.TextUnit(4f, androidx.compose.ui.unit.TextUnitType.Sp))
+            }
         }
     }
 }

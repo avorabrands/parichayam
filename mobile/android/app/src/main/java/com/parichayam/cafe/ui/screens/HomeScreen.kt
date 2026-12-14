@@ -7,6 +7,7 @@ import androidx.compose.animation.core.*
 import androidx.compose.material.icons.filled.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.SoupKitchen
 import kotlinx.coroutines.launch
+import com.parichayam.cafe.util.openAppSettings
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.MyLocation
@@ -96,9 +97,24 @@ fun HomeScreen(
             else { askedFromPicker = false; permissionLauncher.launch(com.parichayam.cafe.data.repo.LocationLookup.PERMISSIONS) }
         }
     }
-    fun useCurrent() {
-        if (com.parichayam.cafe.data.repo.LocationLookup.hasPermission(context)) fetchLocation(true)
-        else { askedFromPicker = true; permissionLauncher.launch(com.parichayam.cafe.data.repo.LocationLookup.PERMISSIONS) }
+    // From the picker: full flow with the permission prompt, "turn on location" prompt and a Settings hint.
+    val locator = com.parichayam.cafe.util.rememberCurrentLocation { r ->
+        when (r) {
+            is com.parichayam.cafe.util.LocateResult.Found -> fetchLocation(true)
+            is com.parichayam.cafe.util.LocateResult.Failed -> locationError = r.message
+        }
+    }
+    fun useCurrent() { locationError = null; locator.request() }
+    // Order alerts: ask once after login so customers hear when their food is ready or on the way.
+    val notifPrompt = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { }
+    LaunchedEffect(userName) {
+        if (!userName.isNullOrBlank() && android.os.Build.VERSION.SDK_INT >= 33 && !vm.notifAsked &&
+            androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            vm.notifAsked = true
+            kotlinx.coroutines.delay(1500)
+            notifPrompt.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+        }
     }
     val qty by vm.quantities.collectAsState()
     val cart by vm.cart.collectAsState()
@@ -141,7 +157,7 @@ fun HomeScreen(
                     Icon(Icons.Filled.LocationOn, null, tint = Forest, modifier = Modifier.size(26.dp))
                     Spacer(Modifier.width(6.dp))
                     Column(Modifier.weight(1f)) {
-                        Text(if (userName.isNullOrBlank()) "Parichayam Cafe" else "Hi, ${userName.substringBefore(' ')}",
+                        Text(if (userName.isNullOrBlank()) "Parichayam Restaurant" else "Hi, ${userName.substringBefore(' ')}",
                             style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Row(
                             Modifier.clip(RoundedCornerShape(6.dp)).clickable { locationError = null; showPicker = true }.padding(vertical = 2.dp),
@@ -185,7 +201,7 @@ fun HomeScreen(
                     Modifier.padding(end = 8.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Canvas).padding(4.dp),
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    ModeChip(Icons.Outlined.TwoWheeler, "Delivery", if (delivery.deliveryEnabled) "Free within ${trimKm(delivery.freeRadiusKm)} km" else "Paused today",
+                    ModeChip(Icons.Outlined.TwoWheeler, "Delivery", if (delivery.deliveryEnabled) (if (delivery.freeRadiusKm >= 4.0) "Free across Angallu" else "Free within ${trimKm(delivery.freeRadiusKm)} km") else "Paused today",
                         cart.type == OrderType.DELIVERY, delivery.deliveryEnabled, Modifier.weight(1f)) { vm.setOrderType(OrderType.DELIVERY) }
                     ModeChip(Icons.Outlined.Storefront, "Takeaway", if (delivery.takeawayEnabled) "Pick up hot" else "Paused today",
                         cart.type == OrderType.TAKEAWAY, delivery.takeawayEnabled, Modifier.weight(1f)) { vm.setOrderType(OrderType.TAKEAWAY) }
@@ -466,10 +482,7 @@ private fun LocationPickerSheet(
                 Text(error, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                 if (error.contains("Settings")) {
                     val ctx = androidx.compose.ui.platform.LocalContext.current
-                    TextButton(onClick = {
-                        ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                            android.net.Uri.fromParts("package", ctx.packageName, null)))
-                    }) { Text("Open settings", color = Forest, fontWeight = FontWeight.SemiBold) }
+                    TextButton(onClick = { ctx.openAppSettings() }) { Text("Open settings", color = Forest, fontWeight = FontWeight.SemiBold) }
                 }
             }
             if (addresses.isNotEmpty()) {

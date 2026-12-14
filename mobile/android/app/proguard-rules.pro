@@ -15,3 +15,8 @@
 
 # Firebase models are mapped manually (no reflection), nothing extra needed.
 -dontwarn proguard.annotation.**
+
+# Truecaller one-tap login: the SDK talks to the Truecaller app and its servers by class/field names,
+# so R8 must not rename or strip it (renaming broke login in the optimised build).
+-keep class com.truecaller.android.sdk.** { *; }
+-keep interface com.truecaller.android.sdk.** { *; }

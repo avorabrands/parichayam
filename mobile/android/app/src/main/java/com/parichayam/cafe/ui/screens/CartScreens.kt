@@ -204,7 +204,8 @@ fun CheckoutScreen(
     val scope = rememberCoroutineScope()
 
     var name by remember(profile?.name) { mutableStateOf(profile?.name.orEmpty()) }
-    var phone by remember(user?.phone) { mutableStateOf(user?.phone?.let { normalizeIndianMobile(it) }.orEmpty()) }
+    val knownPhone = user?.phone ?: profile?.contactPhone
+    var phone by remember(knownPhone) { mutableStateOf(knownPhone?.let { normalizeIndianMobile(it) }.orEmpty()) }
     var pickup by remember { mutableStateOf("ASAP") }
     val methods = buildList {
         if (settings.onlinePaymentEnabled) add(PaymentMethod.ONLINE)

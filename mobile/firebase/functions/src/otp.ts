@@ -21,7 +21,7 @@ const SMS_PROVIDER = defineString('SMS_PROVIDER', { default: 'firebase', descrip
 const MSG91_TEMPLATE_ID = defineString('MSG91_TEMPLATE_ID', { default: '', description: 'MSG91 OTP template id (DLT-approved template using ##OTP##).' });
 const MSG91_AUTH_KEY = defineSecret('MSG91_AUTH_KEY');
 const OTP_TEST_PHONE = defineString('OTP_TEST_PHONE', { default: '', description: 'Optional 10-digit number that never gets an SMS (for Play review). Empty = none.' });
-const TRUECALLER_CLIENT_ID = defineString('TRUECALLER_CLIENT_ID', { default: '', description: 'Truecaller SDK client id (public). Empty = Truecaller login off.' });
+const TRUECALLER_CLIENT_ID = defineString('TRUECALLER_CLIENT_ID', { default: '', description: 'Truecaller SDK client ids (public), comma-separated, one per app package. First is the default. Empty = Truecaller login off.' });
 const OTP_TEST_CODE = defineString('OTP_TEST_CODE', { default: '', description: 'Fixed 6-digit code for OTP_TEST_PHONE.' });
 
 const CODE_TTL_MS = 5 * 60 * 1000;
@@ -162,7 +162,11 @@ const TC_BASE = 'https://oauth-account-noneu.truecaller.com/v1';
  * never trusted on its own.
  */
 export const truecallerLogin = onCall({ region: REGION }, async (req) => {
-  const clientId = TRUECALLER_CLIENT_ID.value().trim();
+  // One client id per app package (test app, customer app). The app says which one it used;
+  // only ids configured here are accepted. Older apps send none and get the first.
+  const allowed = TRUECALLER_CLIENT_ID.value().split(',').map((s) => s.trim()).filter(Boolean);
+  const asked = String(req.data?.clientId ?? '').trim();
+  const clientId = asked && allowed.includes(asked) ? asked : allowed[0];
   if (!clientId) throw new HttpsError('failed-precondition', 'Truecaller login is not available. Please use your mobile number.');
   const code = String(req.data?.code ?? '').slice(0, 512);
   const verifier = String(req.data?.codeVerifier ?? '').slice(0, 256);

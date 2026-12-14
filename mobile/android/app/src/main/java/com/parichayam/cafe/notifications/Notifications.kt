@@ -26,6 +26,10 @@ object NotificationChannels {
     const val ORDERS = "orders"
     const val BOOKINGS = "bookings"
     const val STAFF_NEW_ORDERS = "staff_new_orders"
+    /** Alarm-style channel for new orders: alarm sound at alarm volume, repeating until someone responds. */
+    const val STAFF_ORDER_ALARM = "new_order_alarm"
+    /** Small "alarm ringing" notice kept while the alarm sound plays. */
+    const val ALARM_RINGING = "alarm_ringing"
     const val DELIVERY_SHARING = "delivery_sharing"
     const val DELIVERY_JOBS = "delivery_jobs"
     const val EXTRA_ORDER_ID = "orderId"
@@ -40,13 +44,20 @@ object NotificationChannels {
         nm.createNotificationChannel(NotificationChannel(BOOKINGS, "Booking updates", NotificationManager.IMPORTANCE_DEFAULT).apply {
             description = "Table and party bookings: requests and replies"
         })
-        nm.createNotificationChannel(NotificationChannel(STAFF_NEW_ORDERS, "New orders (restaurant)", NotificationManager.IMPORTANCE_HIGH).apply {
-            description = "Alerts restaurant staff the moment a new order is placed"
-            setSound(
-                RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM) ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION),
-                AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION_EVENT).build(),
-            )
-            enableVibration(true)
+        // The old one-ring channel; a channel's sound can't be changed once created, so it's replaced.
+        nm.deleteNotificationChannel(STAFF_NEW_ORDERS)
+        nm.deleteNotificationChannel("staff_order_alarm")
+        // Silent: AlarmSoundService plays the looping alarm sound and vibration itself.
+        nm.createNotificationChannel(NotificationChannel(STAFF_ORDER_ALARM, "New order alarm (restaurant)", NotificationManager.IMPORTANCE_HIGH).apply {
+            description = "Pops up new orders; the alarm rings until the order is opened or the alarm is stopped"
+            setSound(null, null)
+            enableVibration(false)
+            enableLights(true)
+            lightColor = 0xFFFF6A00.toInt()
+            lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
+        })
+        nm.createNotificationChannel(NotificationChannel(ALARM_RINGING, "Alarm ringing (restaurant)", NotificationManager.IMPORTANCE_LOW).apply {
+            description = "Shown while the new-order alarm is ringing, with a button to stop it"
         })
         nm.createNotificationChannel(NotificationChannel(DELIVERY_JOBS, "Delivery jobs (delivery partners)", NotificationManager.IMPORTANCE_HIGH).apply {
             description = "New deliveries available or assigned to you"
@@ -77,6 +88,9 @@ object NotificationChannels {
     ) {
         if (Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
+        if (channel == STAFF_NEW_ORDERS || channel == STAFF_ORDER_ALARM) {
+            showOrderAlarm(context, title, body, orderId, subtext, lines); return
+        }
         val staff = channel == STAFF_NEW_ORDERS || channel == DELIVERY_JOBS || target?.startsWith("admin") == true || target == "delivery"
         // One notification per order (status updates replace the previous one); staff alerts are kept separate.
         val tag = (if (staff) "staff:" else "user:") + (orderId ?: target ?: title)
@@ -119,6 +133,66 @@ object NotificationChannels {
     }
 }
 
+fun alarmTag(orderId: String?) = "alarm:" + (orderId ?: "order")
+
+/** New order: rings (repeating alarm sound + vibration) until opened or stopped, and opens a full-screen alert on a locked phone. */
+private fun showOrderAlarm(context: Context, title: String, body: String, orderId: String?, subtext: String?, lines: List<String>) {
+    val tag = alarmTag(orderId)
+    fun alarmIntent(open: Boolean) = Intent(context, OrderAlarmActivity::class.java).apply {
+        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        putExtra("title", title); putExtra("body", body); putExtra("subtext", subtext)
+        putStringArrayListExtra("lines", ArrayList(lines))
+        orderId?.let { putExtra(NotificationChannels.EXTRA_ORDER_ID, it) }
+        if (open) putExtra(OrderAlarmActivity.EXTRA_OPEN_NOW, true)
+    }
+    val flags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+    val fullScreen = PendingIntent.getActivity(context, tag.hashCode(), alarmIntent(false), flags)
+    val openNow = PendingIntent.getActivity(context, tag.hashCode() + 1, alarmIntent(true), flags)
+    val stop = PendingIntent.getBroadcast(
+        context, tag.hashCode() + 2,
+        Intent(context, StopAlarmReceiver::class.java).putExtra(NotificationChannels.EXTRA_ORDER_ID, orderId), flags,
+    )
+    val style = NotificationCompat.InboxStyle().setBigContentTitle(title).also { st ->
+        st.addLine(body); lines.forEach { st.addLine(it) }; subtext?.let { st.setSummaryText(it) }
+    }
+    val n = NotificationCompat.Builder(context, NotificationChannels.STAFF_ORDER_ALARM)
+        .setSmallIcon(R.drawable.ic_stat_leaf)
+        .setColor(0xFFE65100.toInt())
+        .setContentTitle("🔔 $title")
+        .setContentText(body)
+        .setSubText(subtext)
+        .setStyle(style)
+        .setCategory(NotificationCompat.CATEGORY_ALARM)
+        .setPriority(NotificationCompat.PRIORITY_MAX)
+        .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+        .setFullScreenIntent(fullScreen, true)
+        .setContentIntent(openNow)
+        .addAction(0, "View order", openNow)
+        .addAction(0, "Stop alarm", stop)
+        .setAutoCancel(true)
+        .build()
+    runCatching { NotificationManagerCompat.from(context).notify(tag, 1, n) }
+    AlarmSoundService.start(context, orderId)
+}
+
+/** Stops one order's alarm and removes its pop-up. */
+fun stopOrderAlarm(context: Context, orderId: String?) {
+    NotificationManagerCompat.from(context).cancel(alarmTag(orderId), 1)
+    AlarmSoundService.stop(context, orderId)
+}
+
+/** "Stop alarm" buttons. (Not on swipe: vivo reports the pop-up sliding away as a dismissal.) */
+class StopAlarmReceiver : android.content.BroadcastReceiver() {
+    companion object { const val EXTRA_ALL = "all" }
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.getBooleanExtra(EXTRA_ALL, false)) {
+            val nm = context.getSystemService(android.app.NotificationManager::class.java)
+            nm.activeNotifications.filter { it.tag?.startsWith("alarm:") == true }.forEach { nm.cancel(it.tag, it.id) }
+            AlarmSoundService.stopAll(context)
+        } else stopOrderAlarm(context, intent.getStringExtra(NotificationChannels.EXTRA_ORDER_ID))
+    }
+}
+
 /** Receives FCM data messages sent by Cloud Functions on order/booking changes. */
 class PushService : FirebaseMessagingService() {
     override fun onNewToken(token: String) {
@@ -127,6 +201,8 @@ class PushService : FirebaseMessagingService() {
 
     override fun onMessageReceived(message: RemoteMessage) {
         val d = message.data
+        // The order was accepted/handled on another phone: stop this phone's alarm.
+        if (d["type"] == "stop_alarm") { stopOrderAlarm(this, d["orderId"]); return }
         val title = d["title"] ?: message.notification?.title ?: return
         val body = d["body"] ?: message.notification?.body.orEmpty()
         val channel = d["channel"] ?: NotificationChannels.ORDERS

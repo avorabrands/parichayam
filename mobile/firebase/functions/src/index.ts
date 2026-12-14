@@ -1,11 +1,11 @@
 /**
- * Parichayam Cafe & Restaurant — Cloud Functions (Firebase Functions v2, region asia-south1).
+ * Parichayam Restaurant — Cloud Functions (Firebase Functions v2, region asia-south1).
  *
  * The Android app never decides prices, payment status or order status. Everything that touches
  * money or the kitchen goes through these functions, which re-read prices from Firestore and verify
  * Razorpay payments with the secret key held in Secret Manager.
  */
-import { createHash } from 'node:crypto';
+import { createHash, randomInt } from 'node:crypto';
 import { initializeApp } from 'firebase-admin/app';
 import { getFirestore, FieldValue, Timestamp, DocumentData, DocumentReference } from 'firebase-admin/firestore';
 import { getMessaging } from 'firebase-admin/messaging';
@@ -190,12 +190,15 @@ export const placeOrder = onCall({ secrets: PAYMENT_SECRETS }, async (req) => wr
   let pickupTime: string | null = null;
   if (type === 'TAKEAWAY' && typeof data.pickupTime === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(data.pickupTime)) pickupTime = data.pickupTime;
 
+  // Takeaway: the customer tells their name or this 4-digit code at the counter.
+  const pickupCode = type === 'TAKEAWAY' ? String(randomInt(1000, 10000)) : null;
+
   const now = Timestamp.now();
   const status = method === 'ONLINE' ? 'AWAITING_PAYMENT' : 'PLACED';
   const order = {
     userId: uid, items: q.lines, subtotal: q.subtotal, discount: q.discount, deliveryFee: q.deliveryFee, total: q.total,
     couponCode: q.couponApplied, type, status, paymentMethod: method, paymentStatus: method === 'ONLINE' ? 'PENDING' : 'COD',
-    customerName, phone, address, distanceKm: q.distanceKm, pickupTime, instructions, etaMinutes: q.etaMinutes,
+    customerName, phone, address, distanceKm: q.distanceKm, pickupTime, pickupCode, instructions, etaMinutes: q.etaMinutes,
     timeline: [{ status, at: now, note: method === 'ONLINE' ? 'Waiting for payment' : '' }],
     cancelReason: null, rated: false, razorpayOrderId: null, paymentId: null,
     riderUid: null, riderName: null, riderPhone: null,
@@ -522,6 +525,49 @@ function requireRider(req: CallableRequest): string {
   return req.auth.uid;
 }
 
+/**
+ * Admin adds or removes another admin by mobile number. The new admin logs in with that number (OTP)
+ * and gets the full admin dashboard and new-order alerts. You can't remove yourself or the last admin.
+ */
+export const manageAdmin = onCall(async (req) => wrap(async () => {
+  const me = requireAdmin(req);
+  const action = str(req.data?.action, 10);
+  const auth = getAuth();
+  if (action === 'add') {
+    const name = str(req.data?.name, 60);
+    const p10 = str(req.data?.phone, 15).replace(/\D/g, '').replace(/^91(?=\d{10}$)/, '');
+    if (name.length < 2) throw new HttpsError('invalid-argument', 'Enter the admin\'s name.');
+    if (!/^[6-9]\d{9}$/.test(p10)) throw new HttpsError('invalid-argument', 'Enter a valid 10-digit mobile number.');
+    const phone = '+91' + p10;
+    const user = await auth.getUserByPhoneNumber(phone).catch(() => auth.createUser({ phoneNumber: phone, displayName: name }));
+    const current = (user.customClaims?.role as string | undefined) ?? '';
+    if (current === 'admin') throw new HttpsError('already-exists', 'This number is already an admin.');
+    if (current === 'delivery') throw new HttpsError('failed-precondition', 'This number is a delivery partner. Remove them from Delivery partners first.');
+    await auth.setCustomUserClaims(user.uid, { ...(user.customClaims ?? {}), role: 'admin' });
+    await db.collection('users').doc(user.uid).set({
+      role: 'admin', name, phone, phone10: p10, adminSince: FieldValue.serverTimestamp(), adminAddedBy: me,
+    }, { merge: true });
+    logger.info('admin added', { uid: user.uid, by: me });
+    return { uid: user.uid };
+  }
+  if (action === 'remove') {
+    const uid = str(req.data?.uid, 128);
+    if (uid === me) throw new HttpsError('failed-precondition', 'You can\'t remove yourself. Ask another admin to do it.');
+    const user = await auth.getUser(uid).catch(() => null);
+    if (!user || user.customClaims?.role !== 'admin') throw new HttpsError('not-found', 'Admin not found.');
+    const admins = await db.collection('users').where('role', '==', 'admin').get();
+    if (admins.size <= 1) throw new HttpsError('failed-precondition', 'There must be at least one admin.');
+    const { role: _r, ...rest } = user.customClaims ?? {};
+    void _r;
+    await auth.setCustomUserClaims(uid, rest);
+    await auth.revokeRefreshTokens(uid);
+    await db.collection('users').doc(uid).set({ role: FieldValue.delete(), adminSince: FieldValue.delete(), adminAddedBy: FieldValue.delete() }, { merge: true });
+    logger.info('admin removed', { uid, by: me });
+    return { ok: true };
+  }
+  throw new HttpsError('invalid-argument', 'Unknown action.');
+}));
+
 /** Admin adds or removes a delivery partner by mobile number. They log in with the same OTP flow as customers. */
 export const manageDeliveryPartner = onCall(async (req) => wrap(async () => {
   requireAdmin(req);
@@ -705,6 +751,13 @@ async function notifyStaff(p: Push) {
   await Promise.all(staff.docs.map((s) => sendToTokens(s.ref, (s.get('fcmTokens') as string[] | undefined) ?? [], p).catch((e) => logger.warn('staff push failed', e))));
 }
 
+async function stopStaffAlarm(orderId: string) {
+  const staff = await db.collection('users').where('role', 'in', ['admin', 'staff']).get();
+  const tokens = staff.docs.flatMap((s) => (s.get('fcmTokens') as string[] | undefined) ?? []);
+  if (!tokens.length) return;
+  await getMessaging().sendEachForMulticast({ tokens, data: { type: 'stop_alarm', orderId }, android: { priority: 'high', ttl: 3600 * 1000 } });
+}
+
 const inr = (v: number) => '₹' + Number(v || 0).toLocaleString('en-IN');
 
 /** "13:30" -> "1:30 PM" */
@@ -731,7 +784,7 @@ const STATUS_TEXT: Record<string, (o: Record<string, unknown>) => [string, strin
   PLACED: () => ['Order placed', 'Parichayam has received your order and will confirm it shortly.'],
   CONFIRMED: (o) => ['Order confirmed', `The kitchen has accepted your order. Estimated ${o.type === 'DELIVERY' ? 'delivery' : 'ready'} time: about ${o.etaMinutes ?? 25} minutes.`],
   PREPARING: () => ['Preparing your order', 'Your food is being freshly prepared.'],
-  READY: () => ['Ready for pickup', 'Your order is packed and waiting at Parichayam, Angallu (near MITS College).'],
+  READY: (o) => ['Ready for pickup', `Your order is packed and waiting at Parichayam, Angallu (near MITS College).${o.pickupCode ? ` At the counter, tell your name or pickup code ${o.pickupCode}.` : ''}`],
   OUT_FOR_DELIVERY: (o) => ['Out for delivery', o.riderName ? `${o.riderName} has picked up your order and is on the way. Track it live on the map.` : 'Your order has left the restaurant and is on its way.'],
   COMPLETED: (o) => [o.type === 'DELIVERY' ? 'Order delivered' : 'Order picked up', 'Thank you for ordering from Parichayam. Tap to rate your order.'],
   CANCELLED: () => ['Order cancelled', ''],
@@ -759,6 +812,10 @@ export const onOrderWritten = onDocumentWritten('orders/{orderId}', async (event
       action: 'View order',
       channel: 'staff_new_orders', orderId: id, target: 'admin',
     });
+  }
+  // The order was handled (accepted, rejected or cancelled): stop the new-order alarm on every staff phone.
+  if (before?.status === 'PLACED' && after.status !== 'PLACED') {
+    await stopStaffAlarm(id).catch((e) => logger.warn('stop alarm failed', e));
   }
   // Delivery partners: a new delivery is ready to be taken, or one was assigned to a partner by staff.
   if (after.type === 'DELIVERY' && after.status === 'CONFIRMED' && before?.status !== 'CONFIRMED' && !after.riderUid) {

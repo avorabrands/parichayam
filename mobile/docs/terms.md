@@ -1,8 +1,8 @@
-# Terms of Use — Parichayam Cafe & Restaurant
+# Terms of Use — Parichayam Restaurant
 
 Last updated: 8 December 2026
 
-These terms apply when you use the Parichayam Cafe & Restaurant app.
+These terms apply when you use the Parichayam Restaurant app.
 
 ## Orders and prices
 
@@ -35,6 +35,6 @@ Keep your phone and one-time codes private. Do not misuse the app or place fake 
 
 ## Contact
 
-Angallu, Near MITS College, Madanapalle, Andhra Pradesh · 9014498145
+Angallu, Near MITS College, Madanapalle, Andhra Pradesh · 9347209229
 
 These terms are governed by the laws of India.

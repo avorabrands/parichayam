@@ -131,6 +131,7 @@ fun AdminDashboardScreen(vm: AdminViewModel, onBack: () -> Unit, onNavigate: (St
                 if (user?.isAdmin == true) {
                     add(Triple(Icons.Outlined.RestaurantMenu, "Menu", "admin/menu"))
                     add(Triple(Icons.Outlined.DeliveryDining, "Delivery partners", "admin/partners"))
+                    add(Triple(Icons.Outlined.AdminPanelSettings, "Admins", "admin/admins"))
                     add(Triple(Icons.Outlined.TwoWheeler, "Delivery settings", "admin/delivery"))
                     add(Triple(Icons.Outlined.LocalOffer, "Coupons", "admin/coupons"))
                     add(Triple(Icons.Outlined.People, "Customers", "admin/customers"))
@@ -199,6 +200,7 @@ fun AdminOrdersScreen(vm: AdminViewModel, onBack: () -> Unit, onOpen: (String) -
     val scope = rememberCoroutineScope()
     var tab by remember { mutableStateOf(QueueTab.NEW) }
     var rejecting by remember { mutableStateOf<Order?>(null) }
+    var handingOver by remember { mutableStateOf<Order?>(null) }
     AdminErrorSnackbar(vm, host)
     NewOrderAlert(orders)
     val list = (orders ?: emptyList()).filter {
@@ -232,6 +234,7 @@ fun AdminOrdersScreen(vm: AdminViewModel, onBack: () -> Unit, onOpen: (String) -
                                 Pill(o.type.label, if (o.type == OrderType.DELIVERY) ForestSoft else GoldDark)
                             }
                             Text("${o.customerName} · ${formatTime(o.createdAt)}", style = MaterialTheme.typography.bodyMedium)
+                            if (o.type == OrderType.TAKEAWAY && !o.pickupCode.isNullOrBlank()) Text("Pickup code ${o.pickupCode}", style = MaterialTheme.typography.titleSmall, color = GoldDark)
                             Spacer(Modifier.height(6.dp))
                             o.lines.forEach { l -> Text("• ${l.name} × ${l.qty}" + if (l.note.isNotBlank()) " (${l.note})" else "", style = MaterialTheme.typography.bodyMedium) }
                             if (o.instructions.isNotBlank()) Text("Note: ${o.instructions}", style = MaterialTheme.typography.bodySmall, color = GoldDark)
@@ -242,7 +245,7 @@ fun AdminOrdersScreen(vm: AdminViewModel, onBack: () -> Unit, onOpen: (String) -
                                 Spacer(Modifier.height(10.dp))
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     if (o.status == OrderStatus.PLACED) OutlinedButton(onClick = { rejecting = o }, modifier = Modifier.weight(1f).height(48.dp)) { Text("Reject", color = MaterialTheme.colorScheme.error) }
-                                    if (next != null) Button(onClick = { scope.launch { vm.setStatus(o, next) } }, enabled = busy != o.id, modifier = Modifier.weight(1.4f).height(48.dp)) {
+                                    if (next != null) Button(onClick = { if (needsPickupCheck(o, next)) handingOver = o else scope.launch { vm.setStatus(o, next) } }, enabled = busy != o.id, modifier = Modifier.weight(1.4f).height(48.dp)) {
                                         Text(when (next) { OrderStatus.CONFIRMED -> "Accept"; OrderStatus.PREPARING -> "Start preparing"; OrderStatus.READY -> "Mark ready"
                                             OrderStatus.OUT_FOR_DELIVERY -> "Out for delivery"; OrderStatus.COMPLETED -> if (o.type == OrderType.DELIVERY) "Delivered" else "Picked up"; else -> next.name })
                                     }
@@ -255,6 +258,42 @@ fun AdminOrdersScreen(vm: AdminViewModel, onBack: () -> Unit, onOpen: (String) -
         }
     }
     rejecting?.let { o -> CancelDialog(o, onDismiss = { rejecting = null }) { reason -> rejecting = null; scope.launch { vm.cancel(o, reason) } } }
+    handingOver?.let { o -> PickupCheckDialog(o, onDismiss = { handingOver = null }) { handingOver = null; scope.launch { vm.setStatus(o, OrderStatus.COMPLETED) } } }
+}
+
+private fun needsPickupCheck(o: Order, next: OrderStatus) = o.type == OrderType.TAKEAWAY && next == OrderStatus.COMPLETED
+
+/** Before handing over a takeaway order: the customer must tell their name or pickup code. */
+@Composable
+private fun PickupCheckDialog(o: Order, onDismiss: () -> Unit, onConfirm: () -> Unit) {
+    var code by remember { mutableStateOf("") }
+    var nameOk by remember { mutableStateOf(false) }
+    val hasCode = !o.pickupCode.isNullOrBlank()
+    val codeOk = hasCode && code.trim() == o.pickupCode
+    val wrongCode = code.length == 4 && !codeOk
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Hand over order #${o.number}") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Ask the customer for their name or pickup code.")
+                if (hasCode) OutlinedTextField(
+                    value = code, onValueChange = { v -> code = v.filter { it.isDigit() }.take(4) },
+                    label = { Text("Pickup code they say") }, singleLine = true,
+                    isError = wrongCode,
+                    supportingText = { Text(when { codeOk -> "Code matches ✓"; wrongCode -> "Code doesn't match"; else -> "4 digits" }) },
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.NumberPassword),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().clickable { nameOk = !nameOk }) {
+                    Checkbox(checked = nameOk, onCheckedChange = { nameOk = it })
+                    Text("They said the name: ${o.customerName}")
+                }
+            }
+        },
+        confirmButton = { Button(onClick = onConfirm, enabled = codeOk || nameOk) { Text("Hand over") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
 }
 
 @Composable
@@ -286,6 +325,7 @@ fun AdminOrderDetailScreen(vm: AdminViewModel, orderId: String, onBack: () -> Un
     val scope = rememberCoroutineScope()
     val host = remember { SnackbarHostState() }
     var cancelling by remember { mutableStateOf(false) }
+    var handingOver by remember { mutableStateOf(false) }
     AdminErrorSnackbar(vm, host)
     Scaffold(containerColor = Canvas, topBar = { BackTopBar(o?.let { "Order #${it.number}" } ?: "Order", onBack) }, snackbarHost = { SnackbarHost(host) }) { pad ->
         if (o == null) { if (orders == null) LoadingBox(Modifier.padding(pad)) else EmptyState(Icons.Outlined.Receipt, "Order not found", "It may be older than this month.", Modifier.padding(pad)); return@Scaffold }
@@ -304,7 +344,11 @@ fun AdminOrderDetailScreen(vm: AdminViewModel, orderId: String, onBack: () -> Un
                         Text(o.address.oneLine)
                         if (o.address.name.isNotBlank() && o.address.name != o.customerName) Text("Receiver: ${o.address.name} · ${o.address.phone}", style = MaterialTheme.typography.bodySmall)
                         if (o.address.lat != null && o.address.lng != null) TextButton(onClick = { context.navigateTo(o.address.lat, o.address.lng) }, contentPadding = PaddingValues(0.dp)) { Text("Navigate in Google Maps") }
-                    } else Text("Pickup: " + (o.pickupTime?.takeIf { it != "ASAP" }?.let { prettyTime(it) } ?: "as soon as ready"))
+                    } else {
+                        Text("Pickup: " + (o.pickupTime?.takeIf { it != "ASAP" }?.let { prettyTime(it) } ?: "as soon as ready"))
+                        if (!o.pickupCode.isNullOrBlank()) Text("Pickup code: ${o.pickupCode}", style = MaterialTheme.typography.titleMedium, color = GoldDark)
+                        Text("Hand over only when the customer tells this name or code.", style = MaterialTheme.typography.bodySmall)
+                    }
                 }
             }
             Card(colors = CardDefaults.cardColors(containerColor = CardColor), modifier = Modifier.fillMaxWidth()) {
@@ -335,11 +379,12 @@ fun AdminOrderDetailScreen(vm: AdminViewModel, orderId: String, onBack: () -> Un
             if (next != null && o.status.isActive) PrimaryButton(
                 text = when (next) { OrderStatus.CONFIRMED -> "Accept order"; OrderStatus.PREPARING -> "Start preparing"; OrderStatus.READY -> "Mark ready for pickup"
                     OrderStatus.OUT_FOR_DELIVERY -> "Out for delivery"; else -> if (o.type == OrderType.DELIVERY) "Mark delivered" else "Mark picked up" },
-                loading = busy == o.id, onClick = { scope.launch { vm.setStatus(o, next) } })
+                loading = busy == o.id, onClick = { if (needsPickupCheck(o, next)) handingOver = true else scope.launch { vm.setStatus(o, next) } })
             if (o.status.isActive) OutlinedButton(onClick = { cancelling = true }, modifier = Modifier.fillMaxWidth().height(50.dp)) { Text(if (o.status == OrderStatus.PLACED) "Reject order" else "Cancel order", color = MaterialTheme.colorScheme.error) }
             if (o.cancelReason != null) InfoBanner("Cancelled: ${o.cancelReason}")
         }
         if (cancelling) CancelDialog(o, { cancelling = false }) { r -> cancelling = false; scope.launch { vm.cancel(o, r) } }
+        if (handingOver) PickupCheckDialog(o, { handingOver = false }) { handingOver = false; scope.launch { vm.setStatus(o, OrderStatus.COMPLETED) } }
     }
 }
 
@@ -586,6 +631,82 @@ fun AdminPartnersScreen(vm: AdminViewModel, onBack: () -> Unit) {
             title = { Text("Remove ${p.name}?") },
             text = { Text("They will lose access to the delivery dashboard. Orders assigned to them that haven't been picked up will become available to other partners.") },
             confirmButton = { TextButton(onClick = { removing = null; scope.launch { if (vm.removePartner(p.uid)) host.showSnackbar("${p.name} removed") } }) { Text("Remove", color = MaterialTheme.colorScheme.error) } },
+            dismissButton = { TextButton(onClick = { removing = null }) { Text("Cancel") } },
+        )
+    }
+}
+
+/** Admin: add and remove other admins. They log in with their own mobile number and OTP. */
+@Composable
+fun AdminAdminsScreen(vm: AdminViewModel, onBack: () -> Unit) {
+    val admins by vm.admins.collectAsState()
+    val busy by vm.busy.collectAsState()
+    val scope = rememberCoroutineScope()
+    val host = remember { SnackbarHostState() }
+    val me = remember { com.parichayam.cafe.data.remote.Backend.auth.currentUser?.uid }
+    var adding by remember { mutableStateOf(false) }
+    var removing by remember { mutableStateOf<com.parichayam.cafe.data.repo.DeliveryPartner?>(null) }
+    AdminErrorSnackbar(vm, host)
+    Scaffold(
+        containerColor = Canvas, topBar = { BackTopBar("Admins", onBack) }, snackbarHost = { SnackbarHost(host) },
+        floatingActionButton = { ExtendedFloatingActionButton(onClick = { adding = true }, containerColor = BrandFill, contentColor = OnBrandFill,
+            icon = { Icon(Icons.Outlined.PersonAdd, null) }, text = { Text("Add admin") }) },
+    ) { pad ->
+        val list = admins
+        if (list == null) LoadingBox(Modifier.padding(pad))
+        else LazyColumn(Modifier.padding(pad), contentPadding = PaddingValues(16.dp, 16.dp, 16.dp, 96.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            item { Text("Admins can manage orders, the menu, prices, coupons, delivery partners and other admins, and get new-order alerts. They log in with their mobile number and OTP.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            items(list, key = { it.uid }) { p ->
+                Card(colors = CardDefaults.cardColors(containerColor = CardColor), modifier = Modifier.fillMaxWidth()) {
+                    Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(44.dp).background(GreenTint, androidx.compose.foundation.shape.CircleShape), contentAlignment = Alignment.Center) {
+                            Text(p.name.ifBlank { "A" }.take(1).uppercase(), color = Forest, style = MaterialTheme.typography.titleMedium)
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(p.name.ifBlank { "Admin" } + if (p.uid == me) " (you)" else "", style = MaterialTheme.typography.titleMedium)
+                            Text("+91 ${p.phone}" + (if (p.since > 0) " · since ${formatDate(p.since)}" else ""), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        when {
+                            busy == p.uid -> CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                            p.uid != me && list.size > 1 -> TextButton(onClick = { removing = p }) { Text("Remove", color = MaterialTheme.colorScheme.error) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if (adding) {
+        var name by remember { mutableStateOf("") }
+        var phone by remember { mutableStateOf("") }
+        val valid = name.trim().length >= 2 && normalizeIndianMobile(phone) != null
+        AlertDialog(
+            onDismissRequest = { adding = false },
+            title = { Text("Add admin") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(name, { name = it.take(60) }, label = { Text("Full name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(phone, { phone = it.filter(Char::isDigit).take(10) }, label = { Text("Mobile number") }, prefix = { Text("+91 ") }, singleLine = true,
+                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Phone), modifier = Modifier.fillMaxWidth())
+                    Text("They get full admin access. Only add people you trust.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = valid && busy != "admin", onClick = {
+                    val n = name.trim(); val ph = normalizeIndianMobile(phone)!!
+                    scope.launch { if (vm.addAdmin(n, ph)) { adding = false; host.showSnackbar("$n is now an admin") } }
+                }) { Text(if (busy == "admin") "Adding…" else "Add") }
+            },
+            dismissButton = { TextButton(onClick = { adding = false }) { Text("Cancel") } },
+        )
+    }
+    removing?.let { p ->
+        AlertDialog(
+            onDismissRequest = { removing = null },
+            title = { Text("Remove ${p.name.ifBlank { "this admin" }}?") },
+            text = { Text("They will lose admin access and be signed out of the admin dashboard. Their customer account stays.") },
+            confirmButton = { TextButton(onClick = { removing = null; scope.launch { if (vm.removeAdmin(p.uid)) host.showSnackbar("${p.name} removed as admin") } }) { Text("Remove", color = MaterialTheme.colorScheme.error) } },
             dismissButton = { TextButton(onClick = { removing = null }) { Text("Cancel") } },
         )
     }

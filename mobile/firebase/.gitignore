@@ -10,3 +10,4 @@ node_modules/
 hosting/
 # Firebase CLI deploy cache
 .firebase/
+release/

@@ -64,7 +64,10 @@ class AuthRepository(private val scope: CoroutineScope) {
 
     private fun listenProfile(uid: String) {
         _profileLoaded.value = false
-        profileReg = Backend.db.collection("users").document(uid).addSnapshotListener { s, _ ->
+        profileReg = Backend.db.collection("users").document(uid).addSnapshotListener(com.google.firebase.firestore.MetadataChanges.INCLUDE) { s, e ->
+            // "No profile" from the phone's cache is not an answer: a returning customer on a new phone has
+            // a profile on the server. Wait for the server before deciding (else they'd be asked for name/mobile again).
+            if (e == null && s != null && !s.exists() && s.metadata.isFromCache) return@addSnapshotListener
             _profileLoaded.value = true
             _profile.value = s?.takeIf { it.exists() }?.let {
                 UserProfile(
@@ -75,6 +78,7 @@ class AuthRepository(private val scope: CoroutineScope) {
                     role = it.getString("role"),
                     createdAt = it.getTimestamp("createdAt")?.toDate()?.time ?: 0L,
                     photoUrl = it.getString("photoUrl").orEmpty(),
+                    mobile = it.getString("mobile").orEmpty(),
                 )
             }
         }
@@ -136,9 +140,17 @@ class AuthRepository(private val scope: CoroutineScope) {
 
     /** Truecaller one-tap: the backend swaps the one-time code for the verified number. */
     suspend fun truecallerLogin(code: String, verifier: String) {
-        val token = Backend.call("truecallerLogin", mapOf("code" to code, "codeVerifier" to verifier))["token"] as? String
+        val token = Backend.call("truecallerLogin", mapOf("code" to code, "codeVerifier" to verifier, "clientId" to com.parichayam.cafe.BuildConfig.TRUECALLER_CLIENT_ID))["token"] as? String
             ?: error("Truecaller login failed. Please use your mobile number.")
         Backend.auth.signInWithCustomToken(token).await()
+    }
+
+    /** True when this login has no verified phone number (Google), so the customer must type one in. */
+    val needsMobile: Boolean get() = Backend.ready && Backend.auth.currentUser?.let { it.phoneNumber.isNullOrBlank() } == true
+
+    /** Sign in with a Google ID token from [GoogleLogin]. Name and email are pre-filled on the profile screen. */
+    suspend fun googleLogin(idToken: String) {
+        Backend.auth.signInWithCredential(com.google.firebase.auth.GoogleAuthProvider.getCredential(idToken, null)).await()
     }
 
     suspend fun verifyCode(verificationId: String, code: String) {
@@ -146,14 +158,21 @@ class AuthRepository(private val scope: CoroutineScope) {
         Backend.auth.signInWithCredential(credential).await()
     }
 
-    suspend fun saveProfile(name: String, email: String) {
+    suspend fun saveProfile(name: String, email: String, mobile: String? = null) {
         val u = Backend.auth.currentUser ?: error("Please log in again.")
         val data = mutableMapOf<String, Any?>(
-            "name" to name.trim(), "email" to email.trim(), "phone" to (u.phoneNumber ?: ""),
+            "name" to name.trim(), "email" to email.trim(),
             "updatedAt" to FieldValue.serverTimestamp(),
         )
-        if (_profile.value == null) data["createdAt"] = FieldValue.serverTimestamp()
-        Backend.db.collection("users").document(u.uid).set(data, SetOptions.merge()).await()
+        // Only phone logins have a verified number; Google logins give their number at checkout.
+        u.phoneNumber?.let { data["phone"] = it }
+        if (u.phoneNumber == null && mobile != null) data["mobile"] = mobile
+        val ref = Backend.db.collection("users").document(u.uid)
+        // Only a brand-new profile gets createdAt: the server may already have created the document
+        // (rules reject changing it), and the local profile can still be loading.
+        val exists = _profile.value != null || runCatching { ref.get().await().exists() }.getOrDefault(true)
+        if (!exists) data["createdAt"] = FieldValue.serverTimestamp()
+        ref.set(data, SetOptions.merge()).await()
     }
 
     /** Shrinks the picked photo to a 512 px JPEG, uploads it to avatars/{uid}/ and saves the link on the profile. */
@@ -172,8 +191,10 @@ class AuthRepository(private val scope: CoroutineScope) {
         ref.putBytes(bytes, com.google.firebase.storage.StorageMetadata.Builder().setContentType("image/jpeg").build()).await()
         val url = ref.downloadUrl.await().toString()
         val data = mutableMapOf<String, Any?>("photoUrl" to url, "updatedAt" to FieldValue.serverTimestamp())
-        if (_profile.value == null) { data["createdAt"] = FieldValue.serverTimestamp(); data["phone"] = u.phoneNumber ?: "" }
-        Backend.db.collection("users").document(u.uid).set(data, SetOptions.merge()).await()
+        val doc = Backend.db.collection("users").document(u.uid)
+        val exists = _profile.value != null || runCatching { doc.get().await().exists() }.getOrDefault(true)
+        if (!exists) { data["createdAt"] = FieldValue.serverTimestamp(); u.phoneNumber?.let { data["phone"] = it } }
+        doc.set(data, SetOptions.merge()).await()
     }
 
     suspend fun removePhoto() {

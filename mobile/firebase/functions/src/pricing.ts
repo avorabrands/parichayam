@@ -17,10 +17,10 @@ export interface CouponRow {
 }
 export interface Point { lat: number | null | undefined; lng: number | null | undefined }
 
-/** Defaults: location and 3 km free radius come from the restaurant website; the rest are editable placeholders. */
+/** Defaults: location from the restaurant website; 4 km covers all of Angallu (free delivery); the rest are editable placeholders. */
 export const DEFAULT_SETTINGS: Settings = {
   deliveryEnabled: true, takeawayEnabled: true, codEnabled: true, onlinePaymentEnabled: true,
-  restaurantLat: 13.6318002, restaurantLng: 78.4823367, maxRadiusKm: 3, freeRadiusKm: 3,
+  restaurantLat: 13.6318002, restaurantLng: 78.4823367, maxRadiusKm: 4, freeRadiusKm: 4,
   chargeBeyondFree: 0, minOrderValue: 0, prepMinutes: 25, deliveryMinutes: 20,
   openTime: '11:00', closeTime: '23:00',
 };

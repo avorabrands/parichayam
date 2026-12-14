@@ -98,6 +98,10 @@ class AdminViewModel(private val c: AppContainer) : ViewModel() {
 
     val partners: StateFlow<List<com.parichayam.cafe.data.repo.DeliveryPartner>?> = c.admin.partners().catch { emit(emptyList()) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+    val admins: StateFlow<List<com.parichayam.cafe.data.repo.DeliveryPartner>?> = c.admin.admins().catch { emit(emptyList()) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+    suspend fun addAdmin(name: String, phone: String) = run("admin") { c.admin.addAdmin(name, phone) }
+    suspend fun removeAdmin(uid: String) = run(uid) { c.admin.removeAdmin(uid) }
     suspend fun addPartner(name: String, phone: String) = run("partner") { c.admin.addPartner(name, phone) }
     suspend fun removePartner(uid: String) = run(uid) { c.admin.removePartner(uid) }
     suspend fun assignRider(o: Order, riderUid: String?) = run(o.id) { c.admin.assignRider(o.id, riderUid) }

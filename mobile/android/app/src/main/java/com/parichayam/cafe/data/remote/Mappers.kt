@@ -83,6 +83,7 @@ fun DocumentSnapshot.toOrder(): Order? {
         phone = d["phone"].asStr(),
         address = d["address"].asMap()?.toAddress(""),
         pickupTime = d["pickupTime"] as? String,
+        pickupCode = d["pickupCode"] as? String,
         instructions = d["instructions"].asStr(),
         etaMinutes = d["etaMinutes"].asInt(),
         timeline = d["timeline"].asList().mapNotNull { it.asMap() }.map {

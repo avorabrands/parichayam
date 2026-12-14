@@ -167,6 +167,8 @@ data class Order(
     val phone: String,
     val address: Address?,
     val pickupTime: String?,
+    /** Takeaway only: 4-digit code the customer can say at the counter instead of their name. */
+    val pickupCode: String? = null,
     val instructions: String,
     val etaMinutes: Int,
     val timeline: List<StatusEvent>,
@@ -210,8 +212,8 @@ data class DeliverySettings(
     val onlinePaymentEnabled: Boolean = true,
     val restaurantLat: Double = RestaurantInfo.LAT,
     val restaurantLng: Double = RestaurantInfo.LNG,
-    val maxRadiusKm: Double = 3.0,
-    val freeRadiusKm: Double = 3.0,
+    val maxRadiusKm: Double = 4.0,
+    val freeRadiusKm: Double = 4.0,
     val chargeBeyondFree: Int = 0,
     val minOrderValue: Int = 0,
     val prepMinutes: Int = 25,
@@ -222,7 +224,10 @@ data class DeliverySettings(
 
 data class Banner(val title: String, val subtitle: String, val image: String, val action: String = "")
 
-data class UserProfile(val uid: String, val name: String, val phone: String, val email: String, val role: String?, val createdAt: Long, val photoUrl: String = "")
+data class UserProfile(val uid: String, val name: String, val phone: String, val email: String, val role: String?, val createdAt: Long, val photoUrl: String = "", val mobile: String = "") {
+    /** Number to contact the customer on: the verified login number, or the one a Google user typed in. */
+    val contactPhone: String get() = phone.ifBlank { mobile }
+}
 
 enum class BookingType(val label: String, val maxGuests: Int) {
     TABLE("Table reservation", 50),
@@ -283,18 +288,18 @@ data class SalesReport(
 
 /** Facts published on the Parichayam website (index.html). */
 object RestaurantInfo {
-    const val NAME = "Parichayam Cafe & Restaurant"
+    const val NAME = "Parichayam Restaurant"
     const val TAGLINE = "Good food • Good mood • Authentic dum biryani"
     const val ABOUT_1 = "Our biryani is cooked dum-style with aged basmati rice and hand-ground spices, sealed and slow-cooked so every grain carries the aroma of Hyderabad."
     const val ABOUT_2 = "Dine in our open garden with family and friends, or have it delivered straight to your hostel."
     const val INTRO = "A perfect blend of tradition, taste and togetherness. Experience authentic Hyderabadi flavours, generous portions, and heartfelt hospitality in Angallu."
     const val ADDRESS = "Angallu, Near MITS College, Madanapalle, Andhra Pradesh"
-    const val PHONE_1 = "9014498145"
-    const val PHONE_2 = "9347209229"
-    const val WHATSAPP = "919014498145"
+    const val PHONE_1 = "9347209229"
+    const val PHONE_2 = "6281665773"
+    const val WHATSAPP = "919347209229"
     const val PROPRIETOR = "Macha Kiran Kumar Naidu"
     const val HOURS = "Monday–Sunday, 11:00 AM – 11:00 PM (Lunch & Dinner)"
-    const val DELIVERY_NOTE = "Free delivery within 3 km of Angallu — to hostels, PGs and the MITS campus."
+    const val DELIVERY_NOTE = "Free delivery anywhere in Angallu — homes, hostels, PGs and the MITS campus."
     const val PARTY_HALL = "Private party hall for up to 50 guests"
     const val CATERING = "College & family outdoor catering available"
     const val LAT = 13.6318002

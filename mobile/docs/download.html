@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Download the Parichayam Restaurant app</title>
+<meta name="description" content="Order biryani, starters and milkshakes from Parichayam Restaurant, Angallu. Free delivery across Angallu.">
+<link rel="icon" href="/logo.png">
+<style>
+  :root { --forest:#0F3D2A; --gold:#C9A24A; --ink:#1b1f1d; --muted:#5f6b65; --bg:#f6f5f1; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; background:var(--bg); color:var(--ink); }
+  header { background:var(--forest); color:#fff; text-align:center; padding:40px 20px 56px; }
+  header img { width:88px; height:88px; border-radius:22px; box-shadow:0 6px 20px rgba(0,0,0,.25); }
+  h1 { margin:16px 0 6px; font-size:26px; }
+  header p { margin:0; color:#e9d9ad; }
+  main { max-width:520px; margin:-32px auto 40px; padding:0 16px; }
+  .card { background:#fff; border-radius:18px; padding:22px; box-shadow:0 2px 10px rgba(0,0,0,.06); margin-bottom:14px; }
+  .btn { display:block; text-align:center; background:var(--forest); color:#fff; text-decoration:none; font-weight:700; font-size:18px; padding:16px; border-radius:14px; }
+  .meta { text-align:center; color:var(--muted); font-size:13px; margin-top:10px; }
+  h2 { font-size:17px; margin:0 0 10px; }
+  ol { margin:0; padding-left:20px; line-height:1.6; }
+  .note { font-size:14px; color:var(--muted); line-height:1.5; }
+  .ios { display:none; }
+  footer { text-align:center; font-size:13px; color:var(--muted); padding-bottom:30px; }
+  footer a { color:var(--forest); }
+</style>
+</head>
+<body>
+<header>
+  <img src="/logo.png" alt="Parichayam Restaurant logo">
+  <h1>Parichayam Restaurant</h1>
+  <p>Order online · Free delivery across Angallu</p>
+</header>
+<main>
+  <div class="card">
+    <a class="btn" id="dl" href="/parichayam-cafe.apk" download>Download for Android</a>
+    <div class="meta" id="ver">Android app · about 13 MB</div>
+    <p class="note ios" id="ios">This app is for Android phones. On iPhone, please call or WhatsApp us to order.</p>
+  </div>
+  <div class="card">
+    <h2>How to install</h2>
+    <ol>
+      <li>Tap <b>Download for Android</b> and open the file when it finishes.</li>
+      <li>If your phone asks, tap <b>Settings</b> and turn on <b>Allow from this source</b> for your browser, then go back.</li>
+      <li>Tap <b>Install</b>. If Google Play Protect asks about an unknown app, tap <b>More details → Install anyway</b>.</li>
+      <li>Open <b>Parichayam Restaurant</b> and log in with your mobile number.</li>
+    </ol>
+  </div>
+  <div class="card note">
+    Android shows these warnings for every app that isn't downloaded from the Play Store. This file comes directly from Parichayam Restaurant.
+    When there's a new version, the app tells you and brings you back to this page.
+  </div>
+</main>
+<footer>
+  Angallu, Near MITS College, Madanapalle · <a href="tel:+919347209229">93472 09229</a> · <a href="tel:+916281665773">62816 65773</a><br>
+  <a href="/privacy-policy">Privacy policy</a> · <a href="/terms">Terms</a>
+</footer>
+<script>
+  if (/iPhone|iPad|iPod/i.test(navigator.userAgent)) document.getElementById('ios').style.display = 'block';
+  fetch('/version.json', { cache: 'no-store' }).then(r => r.ok ? r.json() : null).then(v => {
+    if (v && v.versionName) document.getElementById('ver').textContent = 'Android app · version ' + v.versionName + (v.sizeMb ? ' · ' + v.sizeMb + ' MB' : '');
+  }).catch(() => {});
+</script>
+</body>
+</html>

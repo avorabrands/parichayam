@@ -25,7 +25,7 @@ fun Context.dial(phone: String) = launch(Intent(Intent.ACTION_DIAL, Uri.parse("t
 fun Context.whatsapp(text: String = "Hi Parichayam, I need help with my order") =
     launch(Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/${RestaurantInfo.WHATSAPP}?text=" + Uri.encode(text))), "WhatsApp ${RestaurantInfo.PHONE_1}")
 
-fun Context.openMaps(lat: Double = RestaurantInfo.LAT, lng: Double = RestaurantInfo.LNG, label: String = "Parichayam Cafe & Restaurant") =
+fun Context.openMaps(lat: Double = RestaurantInfo.LAT, lng: Double = RestaurantInfo.LNG, label: String = "Parichayam Restaurant") =
     launch(Intent(Intent.ACTION_VIEW, Uri.parse("geo:$lat,$lng?q=$lat,$lng(" + Uri.encode(label) + ")")), "Couldn't open maps")
 
 fun Context.navigateTo(lat: Double, lng: Double) =

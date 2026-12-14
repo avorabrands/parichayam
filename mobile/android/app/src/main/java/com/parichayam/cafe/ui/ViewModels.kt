@@ -49,6 +49,7 @@ class MenuViewModel(private val c: AppContainer) : ViewModel() {
     fun setLocation(l: SavedLocation) { viewModelScope.launch { c.prefs.setLocation(l) } }
     /** Location is looked up once per app launch (the view model lives as long as the app). */
     var autoLocateDone = false
+    var notifAsked = false
 
     val query = MutableStateFlow("")
     val filter = MutableStateFlow(MenuFilter.ALL)
@@ -318,7 +319,21 @@ class AuthViewModel(private val c: AppContainer) : ViewModel() {
         }
     }
 
-    suspend fun saveProfile(name: String, email: String): String? = try { c.auth.saveProfile(name, email); null } catch (e: Exception) { e.friendly() }
+    fun googleLogin(activity: Activity) = viewModelScope.launch {
+        if (_ui.value.loading) return@launch
+        _ui.update { it.copy(loading = true, error = null) }
+        try {
+            val token = com.parichayam.cafe.data.repo.GoogleLogin.idToken(activity)
+            if (token != null) c.auth.googleLogin(token)
+            _ui.update { it.copy(loading = false) }
+        } catch (e: Exception) {
+            android.util.Log.w("GoogleLogin", "failed", e)
+            _ui.update { it.copy(loading = false, error = (e as? IllegalStateException)?.message ?: e.friendly()) }
+        }
+    }
+
+    suspend fun saveProfile(name: String, email: String, mobile: String? = null): String? = try { c.auth.saveProfile(name, email, mobile); null } catch (e: Exception) { e.friendly() }
+    val needsMobile: Boolean get() = c.auth.needsMobile
     suspend fun uploadPhoto(context: android.content.Context, uri: android.net.Uri): String? = try { c.auth.uploadPhoto(context, uri); null } catch (e: Exception) { e.friendly() }
     suspend fun removePhoto(): String? = try { c.auth.removePhoto(); null } catch (e: Exception) { e.friendly() }
     fun refreshRole() = viewModelScope.launch { c.auth.refreshRole() }

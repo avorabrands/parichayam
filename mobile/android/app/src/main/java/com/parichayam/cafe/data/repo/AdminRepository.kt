@@ -45,6 +45,20 @@ class AdminRepository {
         awaitClose { reg.remove() }
     }
 
+    /** Everyone with the admin role (same shape as a partner: uid, name, phone, since). */
+    fun admins(): Flow<List<DeliveryPartner>> = if (!Backend.ready) flowOf(emptyList()) else callbackFlow {
+        val reg = Backend.db.collection("users").whereEqualTo("role", "admin").addSnapshotListener { s, e ->
+            if (e != null) { close(e); return@addSnapshotListener }
+            trySend(s?.documents?.map {
+                DeliveryPartner(it.id, it.getString("name").orEmpty(), it.getString("phone10") ?: it.getString("phone").orEmpty().removePrefix("+91"),
+                    it.getTimestamp("adminSince")?.toDate()?.time ?: 0L)
+            }?.sortedBy { it.name.lowercase() } ?: emptyList())
+        }
+        awaitClose { reg.remove() }
+    }
+    suspend fun addAdmin(name: String, phone: String) { Backend.call("manageAdmin", mapOf("action" to "add", "name" to name, "phone" to phone)) }
+    suspend fun removeAdmin(uid: String) { Backend.call("manageAdmin", mapOf("action" to "remove", "uid" to uid)) }
+
     suspend fun addPartner(name: String, phone: String) { Backend.call("manageDeliveryPartner", mapOf("action" to "add", "name" to name, "phone" to phone)) }
     suspend fun removePartner(uid: String) { Backend.call("manageDeliveryPartner", mapOf("action" to "remove", "uid" to uid)) }
     suspend fun assignRider(orderId: String, riderUid: String?) { Backend.call("assignRider", mapOf("orderId" to orderId, "riderUid" to (riderUid ?: ""))) }

@@ -1,17 +1,17 @@
-# Google Play listing — Parichayam Cafe & Restaurant
+# Google Play listing — Parichayam Restaurant
 
 All text below uses only information from the restaurant website. No ratings, review counts or awards are claimed.
 
 | Field | Value |
 |---|---|
-| App name (≤30) | Parichayam Cafe & Restaurant |
+| App name (≤30) | Parichayam Restaurant |
 | Package name | `com.parichayam.cafe` |
 | Category | Food & Drink |
 | Contains ads | No |
 | In-app purchases | No (food orders are physical goods paid through Razorpay, which Play allows) |
 | Content rating | Complete the IARC questionnaire; expected "Everyone / 3+" |
 | Target audience | 18+ is simplest (ordering needs a mobile number and payment); 13+ is also reasonable |
-| Contact phone | 9014498145 |
+| Contact phone | 9347209229 |
 | Contact email | **Required by Play — the website does not list one. Add the restaurant's email.** |
 | Privacy policy URL | Upload `docs/privacy-policy.html` to the website, e.g. `https://<your-domain>/privacy.html` |
 | Account deletion URL | Upload `docs/delete-account.html`, e.g. `https://<your-domain>/delete-account.html` |
@@ -22,7 +22,7 @@ Order authentic dum biryani for delivery or takeaway in Angallu, Madanapalle.
 
 ## Full description (≤4000 characters)
 
-Parichayam Cafe & Restaurant brings authentic Hyderabadi-style dum biryani, starters and milkshakes from Angallu, near MITS College, Madanapalle — now on your phone.
+Parichayam Restaurant brings authentic Hyderabadi-style dum biryani, starters and milkshakes from Angallu, near MITS College, Madanapalle — now on your phone.
 
 ORDER IN A FEW TAPS
 • Browse the full menu: non-veg and veg biryanis, starters, regular and double milkshakes
@@ -50,8 +50,8 @@ BOOK WITH US
 • College and family outdoor catering requests
 
 Open Monday to Sunday, 11:00 AM – 11:00 PM.
-Parichayam Cafe & Restaurant, Angallu, Near MITS College, Madanapalle, Andhra Pradesh.
-Call 9014498145 or 9347209229.
+Parichayam Restaurant, Angallu, Near MITS College, Madanapalle, Andhra Pradesh.
+Call 9347209229 or 6281665773.
 
 ## Graphics
 

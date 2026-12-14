@@ -71,7 +71,7 @@ class SettingsRepository {
     companion object {
         /** Taken from the website's hero, delivery and party-booking sections. */
         val DEFAULT_BANNERS = listOf(
-            Banner("Born to Biryani", "Dum cooked to perfection · " + "Free delivery within 3 km of Angallu", "file:///android_asset/brand/hero.jpg", "menu"),
+            Banner("Born to Biryani", "Dum cooked to perfection · " + "Free delivery across Angallu", "file:///android_asset/brand/hero.jpg", "menu"),
             Banner("Book a party or table", RestaurantInfo.PARTY_HALL + " · Garden dining", "file:///android_asset/brand/spread.png", "booking"),
         )
     }

@@ -1,8 +1,8 @@
-# Privacy Policy — Parichayam Cafe & Restaurant
+# Privacy Policy — Parichayam Restaurant
 
 Last updated: 9 December 2026
 
-Parichayam Cafe & Restaurant ("Parichayam", "we") runs this app so you can browse our menu, order food, book tables and contact us. This policy explains what we collect and why.
+Parichayam Restaurant ("Parichayam", "we") runs this app so you can browse our menu, order food, book tables and contact us. This policy explains what we collect and why.
 
 ## What we collect
 
@@ -34,7 +34,7 @@ Order and payment records are kept as long as required for accounts and tax purp
 - Use the app as a guest to browse without logging in.
 - Turn off notifications or location in your phone settings.
 - Delete your account any time from Profile → Delete account.
-- Ask for a copy, correction or deletion of your data by calling 9014498145 or visiting us.
+- Ask for a copy, correction or deletion of your data by calling 9347209229 or visiting us.
 
 ## Children
 
@@ -42,6 +42,6 @@ The app is meant for general audiences; ordering requires a mobile number of the
 
 ## Contact
 
-Parichayam Cafe & Restaurant
+Parichayam Restaurant
 Angallu, Near MITS College, Madanapalle, Andhra Pradesh
-Phone: 9014498145, 9347209229
+Phone: 9347209229, 6281665773

@@ -45,15 +45,50 @@
       "**/.*"
     ],
     "predeploy": [
-      "rm -rf \"$PROJECT_DIR/hosting\" && mkdir -p \"$PROJECT_DIR/hosting\" && cp \"$PROJECT_DIR\"/../docs/*.html \"$PROJECT_DIR/hosting/\" && cp \"$PROJECT_DIR\"/../docs/store-assets/play-icon-512.png \"$PROJECT_DIR/hosting/logo.png\""
+      "rm -rf \"$PROJECT_DIR/hosting\" && mkdir -p \"$PROJECT_DIR/hosting\" && cp \"$PROJECT_DIR\"/../docs/*.html \"$PROJECT_DIR/hosting/\" && cp \"$PROJECT_DIR\"/../docs/store-assets/play-icon-512.png \"$PROJECT_DIR/hosting/logo.png\" && { cp \"$PROJECT_DIR\"/release/parichayam-cafe.apk \"$PROJECT_DIR\"/release/version.json \"$PROJECT_DIR/hosting/\" 2>/dev/null || true; }"
     ],
     "headers": [
+      {
+        "source": "**",
+        "headers": [
+          {
+            "key": "Cache-Control",
+            "value": "no-cache"
+          }
+        ]
+      },
       {
         "source": "/logo.png",
         "headers": [
           {
             "key": "Access-Control-Allow-Origin",
             "value": "*"
+          }
+        ]
+      },
+      {
+        "source": "/parichayam-cafe.apk",
+        "headers": [
+          {
+            "key": "Content-Type",
+            "value": "application/vnd.android.package-archive"
+          },
+          {
+            "key": "Cache-Control",
+            "value": "no-cache"
+          },
+          {
+            "key": "Content-Disposition",
+            "value": "attachment; filename=\"Parichayam-Cafe.apk\""
+          }
+        ]
+      },
+      {
+        "source": "/version.json",
+        "headers": [
+          {
+            "key": "Cache-Control",
+            "value": "no-cache"
           }
         ]
       }
