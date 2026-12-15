@@ -209,7 +209,7 @@ export const placeOrder = onCall({ secrets: PAYMENT_SECRETS }, async (req) => wr
     const counterRef = db.doc('counters/orders');
     const [counter, again] = await Promise.all([tx.get(counterRef), tx.get(orderRef)]);
     if (again.exists) return again.get('number') as string;
-    const next = (Number(counter.get('next')) || 1000) + 1;
+    const next = (Number(counter.get('next')) || 0) + 1; // order numbers start at #1
     tx.set(counterRef, { next }, { merge: true });
     tx.create(orderRef, { ...order, number: String(next) });
     return String(next);
