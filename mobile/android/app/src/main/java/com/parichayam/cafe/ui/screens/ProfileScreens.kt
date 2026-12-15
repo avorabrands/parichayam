@@ -195,7 +195,7 @@ fun ProfileAvatar(profile: UserProfile?, size: androidx.compose.ui.unit.Dp, modi
     Surface(shape = RoundedCornerShape(50), color = GreenTint, modifier = modifier.size(size)) {
         if (!profile?.photoUrl.isNullOrBlank()) FoodImage(profile!!.photoUrl, "Profile photo", Modifier.fillMaxSize())
         else Box(contentAlignment = Alignment.Center) {
-            Text(profile?.name?.firstOrNull()?.uppercase() ?: "P", style = if (size > 80.dp) MaterialTheme.typography.displaySmall else MaterialTheme.typography.headlineMedium, color = Forest)
+            Text(profile?.name?.firstOrNull()?.uppercase() ?: "P", style = when { size > 80.dp -> MaterialTheme.typography.displaySmall; size < 50.dp -> MaterialTheme.typography.titleMedium; else -> MaterialTheme.typography.headlineMedium }, color = Forest)
         }
     }
 }

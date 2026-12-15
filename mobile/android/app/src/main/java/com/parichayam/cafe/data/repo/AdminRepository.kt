@@ -22,7 +22,9 @@ import kotlinx.coroutines.tasks.await
 import java.util.Calendar
 import java.util.Date
 
-data class Customer(val uid: String, val name: String, val phone: String, val email: String, val createdAt: Long)
+data class Customer(val uid: String, val name: String, val phone: String, val email: String, val createdAt: Long, val photoUrl: String = "") {
+    fun asProfile() = com.parichayam.cafe.data.model.UserProfile(uid, name, phone, email, null, createdAt, photoUrl)
+}
 
 /**
  * Staff/admin operations. Firestore security rules and Cloud Functions enforce the role check;
@@ -168,8 +170,8 @@ class AdminRepository {
             .addSnapshotListener { s, e ->
                 if (e != null) { close(e); return@addSnapshotListener }
                 trySend(s?.documents?.map {
-                    Customer(it.id, it.getString("name").orEmpty(), it.getString("phone").orEmpty(), it.getString("email").orEmpty(),
-                        it.getTimestamp("createdAt")?.toDate()?.time ?: 0L)
+                    Customer(it.id, it.getString("name").orEmpty(), it.getString("phone").orEmpty().ifBlank { it.getString("mobile").orEmpty() },
+                        it.getString("email").orEmpty(), it.getTimestamp("createdAt")?.toDate()?.time ?: 0L, it.getString("photoUrl").orEmpty())
                 } ?: emptyList())
             }
         awaitClose { reg.remove() }

@@ -342,8 +342,11 @@ fun AdminCustomersScreen(vm: AdminViewModel, onBack: () -> Unit, onOpen: (String
                 shown.isEmpty() -> EmptyState(Icons.Outlined.People, "No customers found", "Customers appear after their first login.")
                 else -> LazyColumn(contentPadding = PaddingValues(horizontal = 16.dp)) {
                     items(shown, key = { it.uid }) { c ->
-                        ListItem(headlineContent = { Text(c.name.ifBlank { "(no name)" }) }, supportingContent = { Text(c.phone + if (c.createdAt > 0) " · joined ${formatDate(c.createdAt)}" else "") },
-                            leadingContent = { Icon(Icons.Outlined.Person, null) }, modifier = Modifier.clickableNoRipple { onOpen(c.uid) })
+                        ListItem(headlineContent = { Text(c.name.ifBlank { "(no name)" }) }, supportingContent = { Column {
+                                if (c.phone.isNotBlank()) Text(c.phone)
+                                if (c.createdAt > 0) Text("Joined ${formatDateTime(c.createdAt)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            } },
+                            leadingContent = { com.parichayam.cafe.ui.screens.ProfileAvatar(c.asProfile(), 44.dp) }, modifier = Modifier.clickableNoRipple { onOpen(c.uid) })
                         HorizontalDivider()
                     }
                 }
@@ -362,6 +365,15 @@ fun AdminCustomerScreen(vm: AdminViewModel, uid: String, onBack: () -> Unit, onO
             item {
                 Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest)) {
                     Column(Modifier.padding(16.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            com.parichayam.cafe.ui.screens.ProfileAvatar(c?.asProfile(), 72.dp)
+                            Spacer(Modifier.width(14.dp))
+                            Column {
+                                Text(c?.name?.ifBlank { null } ?: "(no name)", style = MaterialTheme.typography.titleLarge)
+                                if ((c?.createdAt ?: 0L) > 0) Text("Joined ${formatDateTime(c!!.createdAt)}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                        Spacer(Modifier.height(10.dp))
                         Text(c?.phone.orEmpty(), style = MaterialTheme.typography.titleMedium)
                         if (!c?.email.isNullOrBlank()) Text(c!!.email)
                         val o = orders ?: emptyList()
