@@ -63,7 +63,7 @@ class SettingsRepository {
                     val title = it["title"] as? String ?: return@mapNotNull null
                     Banner(title, it["subtitle"] as? String ?: "", it["image"] as? String ?: "file:///android_asset/brand/hero.jpg", it["action"] as? String ?: "")
                 }
-                if (!list.isNullOrEmpty()) _banners.value = list
+                _banners.value = if (list.isNullOrEmpty()) DEFAULT_BANNERS else list
             }
         }
     }

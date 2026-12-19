@@ -4,31 +4,53 @@ import kotlinx.serialization.Serializable
 
 /** Menu groups exactly as on the Parichayam website. */
 enum class FoodGroup(val code: String, val label: String, val veg: Boolean) {
+    /** Meal deals: one menu item at a set price, e.g. biryani + starter + drink. Shown first. */
+    COMBO("cb", "Combos & Meal Deals", false),
     NV_BIRYANI("nvb", "Non-Veg Biryani", false),
     VEG_BIRYANI("vb", "Veg Biryani", true),
+    /** One snack-combo deal; the admin edits what is in it and its price like any dish. */
+    SNACKS_COMBO("sc", "Snacks Combo", true),
     NV_STARTERS("st", "Non-Veg Starters", false),
+    VEG_STARTERS("vst", "Veg Starters", true),
+    NV_NOODLES("nvn", "Non-Veg Noodles", false),
+    VEG_NOODLES("vn", "Veg Noodles", true),
+    FAST_FOOD("ff", "Fast Food", false),
+    FRIED_RICE("fr", "Fried Rice", false),
+    SOUPS("sp", "Soups", true),
     REG_SHAKES("rm", "Regular Milkshakes", true),
-    DOUBLE_SHAKES("dm", "Double Milkshakes", true);
+    DOUBLE_SHAKES("dm", "Double Milkshakes", true),
+    DESSERTS("ds", "Desserts", true),
+    BEVERAGES("bv", "Beverages", true);
 
     companion object {
         fun from(code: String?): FoodGroup? = entries.firstOrNull { it.code == code }
     }
 }
 
-enum class MenuFilter(val label: String) {
+/** Diet filters plus one filter per menu category (same order as [FoodGroup]). */
+enum class MenuFilter(val label: String, val group: FoodGroup? = null) {
     ALL("All Items"), VEG("Pure Veg"), NON_VEG("Non-Veg"),
-    NV_BIRYANI("Non-Veg Biryani"), VEG_BIRYANI("Veg Biryani"), NV_STARTERS("Non-Veg Starters"),
-    REG_SHAKES("Regular Milkshakes"), DOUBLE_SHAKES("Double Milkshakes");
+    COMBOS("Combos", FoodGroup.COMBO),
+    NV_BIRYANI("Non-Veg Biryani", FoodGroup.NV_BIRYANI), VEG_BIRYANI("Veg Biryani", FoodGroup.VEG_BIRYANI),
+    SNACKS_COMBO("Snacks Combo", FoodGroup.SNACKS_COMBO),
+    NV_STARTERS("Non-Veg Starters", FoodGroup.NV_STARTERS), VEG_STARTERS("Veg Starters", FoodGroup.VEG_STARTERS),
+    NV_NOODLES("Non-Veg Noodles", FoodGroup.NV_NOODLES), VEG_NOODLES("Veg Noodles", FoodGroup.VEG_NOODLES),
+    FAST_FOOD("Fast Food", FoodGroup.FAST_FOOD),
+    FRIED_RICE("Fried Rice", FoodGroup.FRIED_RICE), SOUPS("Soups", FoodGroup.SOUPS),
+    REG_SHAKES("Regular Milkshakes", FoodGroup.REG_SHAKES), DOUBLE_SHAKES("Double Milkshakes", FoodGroup.DOUBLE_SHAKES),
+    DESSERTS("Desserts", FoodGroup.DESSERTS), BEVERAGES("Beverages", FoodGroup.BEVERAGES);
 
     fun matches(item: MenuItem): Boolean = when (this) {
         ALL -> true
         VEG -> item.veg
         NON_VEG -> !item.veg
-        NV_BIRYANI -> item.group == FoodGroup.NV_BIRYANI.code
-        VEG_BIRYANI -> item.group == FoodGroup.VEG_BIRYANI.code
-        NV_STARTERS -> item.group == FoodGroup.NV_STARTERS.code
-        REG_SHAKES -> item.group == FoodGroup.REG_SHAKES.code
-        DOUBLE_SHAKES -> item.group == FoodGroup.DOUBLE_SHAKES.code
+        else -> item.group == group?.code
+    }
+
+    companion object {
+        /** Category filters only, in menu order. */
+        val categories get() = entries.filter { it.group != null }
+        fun of(g: FoodGroup) = entries.first { it.group == g }
     }
 }
 

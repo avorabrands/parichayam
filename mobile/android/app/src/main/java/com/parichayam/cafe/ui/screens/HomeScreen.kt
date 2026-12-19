@@ -1,4 +1,4 @@
-@file:OptIn(ExperimentalMaterial3Api::class)
+@file:OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 
 package com.parichayam.cafe.ui.screens
 
@@ -64,6 +64,9 @@ fun HomeScreen(
     onAddAddress: () -> Unit = {},
     onTrackOrder: (String) -> Unit = {},
     onAllOrders: () -> Unit = {},
+    onReorder: (Order) -> Unit = {},
+    coupons: List<Coupon> = emptyList(),
+    onApplyCoupon: (String) -> Unit = {},
 ) {
     val items by vm.items.collectAsState()
     // ---- Delivery location: ask on app open, fall back to the last one, let the customer change it.
@@ -122,21 +125,9 @@ fun HomeScreen(
     val delivery by vm.delivery.collectAsState()
 
     val chef = items.filter { it.chefFavourite }
+    val combos = items.filter { it.group == FoodGroup.COMBO.code }
     val biryanis = items.filter { (it.group == FoodGroup.NV_BIRYANI.code || it.group == FoodGroup.VEG_BIRYANI.code) && it.popular }
         .ifEmpty { items.filter { it.group == FoodGroup.NV_BIRYANI.code }.take(6) }
-    val offers = items.filter { it.offer.isNotBlank() && it.available }
-    val recommended = items.filter { it.popular || it.chefFavourite }.filter { it.available }.take(8)
-    val recentIds = recentOrders.flatMap { o -> o.lines.map { it.itemId } }.distinct()
-    val recent = recentIds.mapNotNull { id -> items.firstOrNull { it.id == id } }.take(8)
-
-    @Composable
-    fun Carousel(list: List<MenuItem>) {
-        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            items(list, key = { it.id }) { item ->
-                FoodCard(item, qty[item.id] ?: 0, { onOpenItem(item.id) }, { vm.add(item.id) }, { vm.setQty(item.id, it) })
-            }
-        }
-    }
 
     if (showPicker) LocationPickerSheet(
         current = location, addresses = addresses, locating = locating, error = locationError,
@@ -150,9 +141,9 @@ fun HomeScreen(
 
     Box(Modifier.fillMaxSize()) {
     LazyColumn(Modifier.fillMaxSize().background(CardColor), contentPadding = contentPadding) {
-        // Header: location, cart, search, delivery/takeaway switch.
-        item {
-            Column(Modifier.fillMaxWidth().statusBarsPadding().padding(start = 16.dp, end = 8.dp, top = 10.dp)) {
+        // Header: location, cart and search stay pinned at the top while the page scrolls.
+        stickyHeader(key = "home-top") {
+            Column(Modifier.fillMaxWidth().background(CardColor).statusBarsPadding().padding(start = 16.dp, end = 8.dp, top = 10.dp, bottom = 10.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Filled.LocationOn, null, tint = Forest, modifier = Modifier.size(26.dp))
                     Spacer(Modifier.width(6.dp))
@@ -196,7 +187,12 @@ fun HomeScreen(
                         Text("Search \"biryani\", \"lollipop\", \"oreo\"…", color = Muted, style = MaterialTheme.typography.bodyMedium, maxLines = 1)
                     }
                 }
-                Spacer(Modifier.height(12.dp))
+            }
+        }
+        // Delivery / takeaway switch and open status scroll with the page.
+        item {
+            Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp)) {
+                Spacer(Modifier.height(2.dp))
                 Row(
                     Modifier.padding(end = 8.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Canvas).padding(4.dp),
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -217,7 +213,9 @@ fun HomeScreen(
             LaunchedEffect(banners.size) {
                 while (banners.size > 1) { delay(5000); pager.animateScrollToPage((pager.currentPage + 1) % banners.size) }
             }
-            HorizontalPager(pager, contentPadding = PaddingValues(horizontal = 16.dp), pageSpacing = 10.dp, modifier = Modifier.padding(top = 18.dp)) { i ->
+            Spacer(Modifier.height(22.dp))
+            StripeTitle("Today's offers")
+            HorizontalPager(pager, contentPadding = PaddingValues(horizontal = 16.dp), pageSpacing = 10.dp, modifier = Modifier.padding(top = 12.dp)) { i ->
                 val b = banners[i]
                 Box(Modifier.fillMaxWidth().height(168.dp).clip(RoundedCornerShape(20.dp)).clickable { onBanner(b.action) }) {
                     FoodImage(b.image, null, Modifier.matchParentSize())
@@ -241,58 +239,82 @@ fun HomeScreen(
             }
         }
 
-        // Categories.
+        // "What's your craving?": coloured category tiles.
         item {
-            Spacer(Modifier.height(24.dp))
-            DividerLabel("What's on your mind?")
-            Spacer(Modifier.height(14.dp))
-            val cats = listOf(
-                MenuFilter.NV_BIRYANI to "chicken-dum-biryani", MenuFilter.VEG_BIRYANI to "paneer-biryani",
-                MenuFilter.NV_STARTERS to "dragon-chicken", MenuFilter.REG_SHAKES to "chocolate-milkshake",
-                MenuFilter.DOUBLE_SHAKES to "oreo-with-ice-cream", MenuFilter.VEG to "veg-dum-biryani",
-            )
-            LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                items(cats) { (f, img) ->
-                    Column(Modifier.width(80.dp).clip(RoundedCornerShape(12.dp)).clickable { onCategory(f) }, horizontalAlignment = Alignment.CenterHorizontally) {
-                        FoodImage("file:///android_asset/menu/$img.jpg", null, Modifier.size(76.dp).clip(CircleShape))
-                        Spacer(Modifier.height(6.dp))
-                        Text(f.label, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, maxLines = 2, lineHeight = 16.sp,
-                            textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-                    }
+            Spacer(Modifier.height(26.dp))
+            StripeTitle("What's your craving?")
+            Spacer(Modifier.height(12.dp))
+            // One tile per category that has dishes, plus Pure Veg and Full Menu.
+            val short = mapOf(FoodGroup.COMBO to "Combos", FoodGroup.REG_SHAKES to "Milkshakes", FoodGroup.DOUBLE_SHAKES to "Double Shakes")
+            val bundled = setOf("chicken-dum-biryani", "paneer-biryani", "dragon-chicken", "chocolate-milkshake", "oreo-with-ice-cream", "veg-dum-biryani", "chicken-65-biryani")
+            fun photoOf(list: List<MenuItem>) = (list.firstOrNull { !it.imageUrl.isNullOrBlank() } ?: list.firstOrNull { it.id in bundled } ?: list.first()).image
+            // Cut-out pictures bundled in the app for these tiles (assets/tiles/<code>.png).
+            val cutouts = setOf("nvb", "vb", "st", "vst", "nvn", "vn", "ff", "rm", "dm", "veg", "all")
+            fun tileImg(code: String, list: List<MenuItem>) = if (code in cutouts) "file:///android_asset/tiles/$code.png" else photoOf(list)
+            val tiles = buildList {
+                MenuFilter.categories.forEach { f ->
+                    val inGroup = items.filter { f.matches(it) }
+                    if (inGroup.isNotEmpty()) add(Triple(short[f.group] ?: f.label, tileImg(f.group!!.code, inGroup), f))
+                }
+                items.filter { it.veg }.takeIf { it.isNotEmpty() }?.let { add(Triple("Pure Veg", tileImg("veg", it), MenuFilter.VEG)) }
+                add(Triple("Full Menu", tileImg("all", items), MenuFilter.ALL))
+            }
+            FlavourGrid(tiles.mapIndexed { i, (label, img, f) ->
+                val (bg, fg) = TileColors[i % TileColors.size]
+                val inCat = items.filter { f.matches(it) }
+                val diet = when { f == MenuFilter.ALL -> null; inCat.isNotEmpty() && inCat.all { it.veg } -> true; inCat.isNotEmpty() && inCat.none { it.veg } -> false; else -> null }
+                FlavourTile(label, img, bg, fg, diet) { onCategory(f) }
+            })
+        }
+
+        // "Repeat the treat?": the last completed order, one tap back into the cart.
+        val lastDone = recentOrders.filter { it.status == OrderStatus.COMPLETED }.maxByOrNull { it.createdAt }
+        if (lastDone != null) item {
+            Spacer(Modifier.height(28.dp))
+            StripeTitle("Repeat the treat?")
+            Spacer(Modifier.height(12.dp))
+            val first = lastDone.lines.firstOrNull()?.let { l -> items.firstOrNull { it.id == l.itemId } }
+            RepeatCard(lastDone, first?.image) { onReorder(lastDone) }
+        }
+
+        // "Steal the deal": coupons customers can apply in one tap.
+        if (coupons.isNotEmpty()) item {
+            Spacer(Modifier.height(28.dp))
+            StripeTitle("Steal the deal")
+            Spacer(Modifier.height(12.dp))
+            LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                items(coupons, key = { it.code }) { c -> DealCard(c, cart.coupon.equals(c.code, true)) { onApplyCoupon(c.code) } }
+            }
+        }
+
+        // Themed rows of big photo cards.
+        @Composable
+        fun Showcase(list: List<MenuItem>) {
+            LazyRow(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                items(list, key = { it.id }) { item ->
+                    ShowcaseCard(item, qty[item.id] ?: 0, { onOpenItem(item.id) }, { vm.add(item.id) }, { vm.setQty(item.id, it) })
                 }
             }
         }
-
-        // Quick filters.
-        item {
-            Spacer(Modifier.height(18.dp))
-            LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                item { QuickFilter("Pure Veg", VegGreen) { onCategory(MenuFilter.VEG) } }
-                item { QuickFilter("Non-Veg", NonVegRed) { onCategory(MenuFilter.NON_VEG) } }
-                item { QuickFilter("Biryani", null) { onCategory(MenuFilter.NV_BIRYANI) } }
-                item { QuickFilter("Starters", null) { onCategory(MenuFilter.NV_STARTERS) } }
-                item { QuickFilter("Milkshakes", null) { onCategory(MenuFilter.REG_SHAKES) } }
+        val starters = items.filter { (it.group == FoodGroup.NV_STARTERS.code || it.group == FoodGroup.VEG_STARTERS.code) && it.available }.sortedByDescending { it.popular }.take(8)
+        val shakes = items.filter { (it.group == FoodGroup.REG_SHAKES.code || it.group == FoodGroup.DOUBLE_SHAKES.code) && it.available }.sortedByDescending { it.popular }.take(8)
+        val rows = listOf(
+            Triple("Combo cravings", "All your favourites, together", combos) to MenuFilter.COMBOS,
+            Triple("Biryani bestsellers", "Slow dum-cooked, loved across Angallu", biryanis) to MenuFilter.NV_BIRYANI,
+            Triple("Chef's favourites", "Picked by our kitchen", chef.filter { c -> biryanis.none { it.id == c.id } }) to MenuFilter.ALL,
+            Triple("Fast food favourites", "Fried rice, schezwan rice and more", items.filter { it.group == FoodGroup.FAST_FOOD.code && it.available }.take(8)) to MenuFilter.FAST_FOOD,
+            Triple("Starters to share", "Hot, spicy and made to order", starters) to MenuFilter.NV_STARTERS,
+            Triple("Noodles corner", "Hakka, schezwan and more, veg and non-veg", items.filter { (it.group == FoodGroup.NV_NOODLES.code || it.group == FoodGroup.VEG_NOODLES.code) && it.available }.sortedByDescending { it.popular }.take(8)) to MenuFilter.NV_NOODLES,
+            Triple("Sip & chill", "Thick shakes to finish", shakes) to MenuFilter.REG_SHAKES,
+        )
+        rows.forEach { (row, filter) ->
+            val (title, sub, list) = row
+            if (list.isNotEmpty()) item(key = "row-$title") {
+                Spacer(Modifier.height(28.dp))
+                StripeTitle(title, sub, action = "See all") { onCategory(filter) }
+                Spacer(Modifier.height(10.dp))
+                Showcase(list)
             }
-        }
-
-        if (recent.isNotEmpty()) item {
-            Spacer(Modifier.height(26.dp)); SectionHeader("Order again"); Spacer(Modifier.height(8.dp)); Carousel(recent)
-        }
-        if (chef.isNotEmpty()) item {
-            Spacer(Modifier.height(26.dp)); SectionHeader("Chef's favourites", action = "See all", onAction = onSeeAll); Spacer(Modifier.height(8.dp)); Carousel(chef)
-        }
-        if (biryanis.isNotEmpty()) item {
-            Spacer(Modifier.height(26.dp)); SectionHeader("Popular biryanis", action = "See all") { onCategory(MenuFilter.NV_BIRYANI) }; Spacer(Modifier.height(8.dp)); Carousel(biryanis)
-        }
-        if (offers.isNotEmpty()) item {
-            Spacer(Modifier.height(26.dp)); SectionHeader("Served with sides"); Spacer(Modifier.height(8.dp)); Carousel(offers)
-        }
-        if (recommended.isNotEmpty()) item {
-            Spacer(Modifier.height(28.dp)); DividerLabel("Recommended for you"); Spacer(Modifier.height(4.dp))
-        }
-        items(recommended, key = { "rec-" + it.id }) { item ->
-            FoodRow(item, qty[item.id] ?: 0, { onOpenItem(item.id) }, { vm.add(item.id) }, { vm.setQty(item.id, it) },
-                Modifier.padding(horizontal = 16.dp))
         }
         item {
             Spacer(Modifier.height(20.dp))

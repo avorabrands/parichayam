@@ -75,6 +75,10 @@ class AdminViewModel(private val c: AppContainer) : ViewModel() {
         return try { c.admin.uploadPhoto(id, uri) } catch (e: Exception) { _error.value = e.friendly(); null } finally { _busy.value = null }
     }
 
+    // Home banners
+    val banners = c.settings.banners
+    suspend fun saveBanners(list: List<Banner>) = run("banners") { c.admin.saveBanners(list) }
+
     // Delivery
     val delivery = c.settings.delivery
     suspend fun saveDelivery(s: DeliverySettings) = run("delivery") { c.admin.saveDelivery(s) }

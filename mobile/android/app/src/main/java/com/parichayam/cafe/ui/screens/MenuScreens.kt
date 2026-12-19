@@ -68,12 +68,19 @@ fun ExploreScreen(vm: MenuViewModel, focusSearch: Boolean, onOpenItem: (String) 
     val extras by vm.extras.collectAsState()
     var filtersOpen by remember { mutableStateOf(false) }
     LaunchedEffect(focusSearch) { if (focusSearch) runCatching { focus.requestFocus() } }
+    // The "Menu" title and the item count slide away once the list scrolls, so search and filters sit at the top.
+    val listState = rememberLazyListState()
+    val collapsed by remember { derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 40 } }
 
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).padding(top = contentPadding.calculateTopPadding())) {
         Column(Modifier.statusBarsPadding().padding(horizontal = 16.dp, vertical = 12.dp)) {
-            Text("Menu", style = MaterialTheme.typography.headlineMedium)
-            Text("Biryani, starters and milkshakes from our kitchen", style = MaterialTheme.typography.bodySmall, color = Muted)
-            Spacer(Modifier.height(12.dp))
+            androidx.compose.animation.AnimatedVisibility(visible = !collapsed) {
+                Column {
+                    Text("Menu", style = MaterialTheme.typography.headlineMedium)
+                    Text("Biryani, starters and milkshakes from our kitchen", style = MaterialTheme.typography.bodySmall, color = Muted)
+                    Spacer(Modifier.height(12.dp))
+                }
+            }
             OutlinedTextField(
                 value = query, onValueChange = { vm.query.value = it.take(40) },
                 leadingIcon = { Icon(Icons.Outlined.Search, null) },
@@ -124,7 +131,7 @@ fun ExploreScreen(vm: MenuViewModel, focusSearch: Boolean, onOpenItem: (String) 
                     modifier = Modifier.height(38.dp),
                 )
             }
-            items(MenuFilter.entries) { f ->
+            items(listOf(MenuFilter.ALL, MenuFilter.VEG, MenuFilter.NON_VEG)) { f ->
                 FilterChip(
                     selected = f == filter, onClick = { vm.filter.value = f }, label = { Text(f.label) },
                     leadingIcon = when (f) { MenuFilter.VEG -> { { VegMark(true, 13.dp) } }; MenuFilter.NON_VEG -> { { VegMark(false, 13.dp) } }; else -> null },
@@ -138,6 +145,30 @@ fun ExploreScreen(vm: MenuViewModel, focusSearch: Boolean, onOpenItem: (String) 
                 )
             }
         }
+        // Category tabs with an underline, like a food-delivery app. Tap again to go back to everything.
+        val all = vm.items.collectAsState().value
+        // Only categories that have dishes right now.
+        val cats = listOf(MenuFilter.ALL) + MenuFilter.categories.filter { f -> all.any { f.matches(it) } }
+        LazyRow(contentPadding = PaddingValues(horizontal = 8.dp), modifier = Modifier.padding(top = 6.dp)) {
+            items(cats) { f ->
+                // "Recommended" (first) shows every category; the rest narrow to one.
+                val on = f == filter
+                val inCat = all.filter { f.group != null && f.matches(it) }
+                val diet = when { inCat.isEmpty() -> null; inCat.all { it.veg } -> true; inCat.none { it.veg } -> false; else -> null }
+                Column(Modifier.clip(RoundedCornerShape(8.dp)).clickableNoRipple { vm.filter.value = if (on) MenuFilter.ALL else f }.padding(horizontal = 10.dp, vertical = 6.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (diet != null) { VegMark(diet, 12.dp); Spacer(Modifier.width(5.dp)) }
+                        if (f == MenuFilter.ALL) { Icon(Icons.Outlined.Star, null, Modifier.size(15.dp), tint = Gold); Spacer(Modifier.width(4.dp)) }
+                        Text(if (f == MenuFilter.ALL) "Recommended" else f.label, style = MaterialTheme.typography.titleSmall, fontWeight = if (on) FontWeight.ExtraBold else FontWeight.Medium, color = if (on) Ink else Muted)
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Box(Modifier.height(3.dp).width(if (on) 36.dp else 0.dp).clip(RoundedCornerShape(2.dp)).background(Gold))
+                }
+            }
+        }
+        HorizontalDivider(color = Hairline)
+        androidx.compose.animation.AnimatedVisibility(visible = !collapsed) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("${list.size} item${if (list.size == 1) "" else "s"}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
             Box {
@@ -146,6 +177,7 @@ fun ExploreScreen(vm: MenuViewModel, focusSearch: Boolean, onOpenItem: (String) 
                     MenuSort.entries.forEach { s -> DropdownMenuItem(text = { Text(s.label) }, onClick = { vm.sort.value = s; sortOpen = false }) }
                 }
             }
+        }
         }
         if (list.isEmpty()) {
             EmptyState(Icons.Outlined.SearchOff, "No dishes found", "Try another word or clear the filters.", action = "Show all items") { vm.clearFilters() }
@@ -159,13 +191,12 @@ fun ExploreScreen(vm: MenuViewModel, focusSearch: Boolean, onOpenItem: (String) 
                         .plus("More" to list.filter { FoodGroup.from(it.group) == null })
                         .filter { it.second.isNotEmpty() }
             }
-            val listState = rememberLazyListState()
             val scope = rememberCoroutineScope()
             var menuOpen by remember { mutableStateOf(false) }
             LaunchedEffect(query, filter, sort) { listState.scrollToItem(0) }
             Box(Modifier.fillMaxSize()) {
                 LazyColumn(
-                    state = listState,
+                    state = listState, horizontalAlignment = Alignment.CenterHorizontally,
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 0.dp, bottom = contentPadding.calculateBottomPadding() + 88.dp),
                 ) {
                     if (sections.isEmpty()) {

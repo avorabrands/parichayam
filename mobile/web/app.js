@@ -22,7 +22,9 @@ const R = {
   phone1: '9347209229', phone2: '6281665773', whatsapp: '919347209229',
 };
 const GROUPS = [
-  ['nvb', 'Non-Veg Biryani'], ['vb', 'Veg Biryani'], ['st', 'Non-Veg Starters'], ['rm', 'Regular Milkshakes'], ['dm', 'Double Milkshakes'],
+  ['cb', 'Combos & Meal Deals'], ['nvb', 'Non-Veg Biryani'], ['vb', 'Veg Biryani'], ['sc', 'Snacks Combo'], ['st', 'Non-Veg Starters'], ['vst', 'Veg Starters'],
+  ['nvn', 'Non-Veg Noodles'], ['vn', 'Veg Noodles'], ['ff', 'Fast Food'], ['fr', 'Fried Rice'], ['sp', 'Soups'],
+  ['rm', 'Regular Milkshakes'], ['dm', 'Double Milkshakes'], ['ds', 'Desserts'], ['bv', 'Beverages'],
 ];
 const STATUS = {
   AWAITING_PAYMENT: 'Waiting for payment', PLACED: 'Order placed', CONFIRMED: 'Confirmed', PREPARING: 'Preparing',
@@ -32,8 +34,15 @@ const STATUS = {
 // ------------------------------------------------------------------ state
 const S = {
   menu: null, settings: {}, user: undefined, profile: null, profileLoaded: false, addresses: [], orders: null,
-  filter: 'all', search: '', quote: null, quoteKey: '', placing: false,
+  filter: 'all', search: '', best: false, sort: 'rec', quote: null, quoteKey: '', placing: false, coupons: [],
+  banners: [
+    { title: 'Born to Biryani', subtitle: 'Dum cooked to perfection · Free delivery across Angallu', image: '/app/brand-hero.jpg', action: 'menu' },
+    { title: 'Book a party or table', subtitle: 'Private party hall · Garden dining', image: '/app/brand-spread.jpg', action: 'booking' },
+  ],
 };
+// Banner photos chosen in the Android app may point at files bundled in the app: use the website's copies.
+const webImg = (u) => String(u || '').replace('file:///android_asset/menu/', '/app/menu/')
+  .replace('file:///android_asset/brand/hero.jpg', '/app/brand-hero.jpg').replace('file:///android_asset/brand/spread.png', '/app/brand-spread.jpg');
 const store = {
   get(k, d) { try { return JSON.parse(localStorage.getItem('pc.' + k)) ?? d; } catch { return d; } },
   set(k, v) { localStorage.setItem('pc.' + k, JSON.stringify(v)); },
@@ -86,7 +95,17 @@ onSnapshot(query(collection(db, 'menu_items'), orderBy('sortOrder')), (s) => {
   S.menu = s.docs.map((d) => ({ id: d.id, ...d.data() })).filter((m) => m.name);
   cart = cart.filter((l) => item(l.id)); saveCart(); route();
 }, () => { S.menu = []; route(); });
-onSnapshot(doc(db, 'app_settings', 'delivery'), (s) => { S.settings = s.data() || {}; if (cur.name === 'menu' || cur.name === 'cart') route(); });
+onSnapshot(query(collection(db, 'coupons'), where('public', '==', true), where('active', '==', true)), (s) => {
+  const now = Date.now();
+  S.coupons = s.docs.map((d) => ({ code: d.id, ...d.data() })).filter((c) => !c.expiresAt || ms(c.expiresAt) > now);
+  if (['home', 'menu'].includes(cur.name)) route();
+}, () => {});
+onSnapshot(doc(db, 'app_settings', 'home'), (s) => {
+  const list = (s.data()?.banners || []).filter((b) => b && b.title).map((b) => ({ ...b, image: webImg(b.image) || '/app/brand-hero.jpg' }));
+  if (list.length) S.banners = list;
+  if (['home', 'menu'].includes(cur.name)) route();
+}, () => {});
+onSnapshot(doc(db, 'app_settings', 'delivery'), (s) => { S.settings = s.data() || {}; if (['home', 'menu', 'cart'].includes(cur.name)) route(); });
 
 let unsubs = [];
 onAuthStateChanged(auth, (u) => {
@@ -102,17 +121,17 @@ onAuthStateChanged(auth, (u) => {
     }));
     unsubs.push(onSnapshot(query(collection(db, 'orders'), where('userId', '==', u.uid), orderBy('createdAt', 'desc'), limit(30)), (s) => {
       S.orders = s.docs.map((d) => ({ id: d.id, ...d.data() })).filter((o) => o.status !== 'AWAITING_PAYMENT');
-      if (['orders', 'order'].includes(cur.name)) route();
+      if (['orders', 'order', 'home'].includes(cur.name)) route();
     }, () => { S.orders = []; route(); }));
   }
   route();
 });
 
 // ------------------------------------------------------------------ router
-let cur = { name: 'menu', arg: null };
+let cur = { name: 'home', arg: null };
 function parse() {
   const [, name = '', arg = null] = (location.hash || '#/').split('/');
-  return { name: name || 'menu', arg: arg && decodeURIComponent(arg) };
+  return { name: name || 'home', arg: arg && decodeURIComponent(arg) };
 }
 window.addEventListener('hashchange', () => { window.scrollTo(0, 0); route(); });
 $('#back').addEventListener('click', () => (history.length > 1 ? history.back() : (location.hash = '#/')));
@@ -121,10 +140,11 @@ function route() {
   cur = parse();
   // A logged-in customer must finish their profile (name, and a mobile number for Google logins) before ordering.
   if (needsProfile() && !['profile-edit', 'login'].includes(cur.name)) { location.replace('#/profile-edit/required'); return; }
-  const pages = { menu: pMenu, cart: pCart, login: pLogin, orders: pOrders, order: pOrder, profile: pProfile, 'profile-edit': pProfileEdit, addresses: pAddresses, 'address-new': pAddressNew };
+  const pages = { home: pMenu, menu: pMenu, cart: pCart, login: pLogin, orders: pOrders, order: pOrder, profile: pProfile, 'profile-edit': pProfileEdit, addresses: pAddresses, 'address-new': pAddressNew };
   if (cur.name !== 'order') stopTrack();
   // Wait for Firebase to restore the login before showing pages that need it (a direct link would otherwise bounce to login).
   if (S.user === undefined && ['profile-edit', 'addresses', 'address-new', 'order', 'login'].includes(cur.name)) { view().innerHTML = spinner(); renderChrome(); return; }
+  view().classList.toggle('wide', ['home', 'menu'].includes(cur.name) || !pages[cur.name]);
   (pages[cur.name] || pMenu)();
   renderChrome();
 }
@@ -138,10 +158,10 @@ function setTitle(title) {
 function renderChrome() {
   const n = cartCount();
   const badge = $('#cart-badge'); badge.hidden = !n; badge.textContent = n;
-  const tab = { menu: 'menu', cart: 'cart', orders: 'orders', order: 'orders', profile: 'profile', 'profile-edit': 'profile', addresses: 'profile', 'address-new': 'profile', login: 'profile' }[cur.name] || 'menu';
+  const tab = { home: 'home', menu: 'menu', cart: 'cart', orders: 'orders', order: 'orders', profile: 'profile', 'profile-edit': 'profile', addresses: 'profile', 'address-new': 'profile', login: 'profile' }[cur.name] || 'home';
   document.querySelectorAll('.tabs a').forEach((a) => a.classList.toggle('on', a.dataset.tab === tab));
   const bar = $('#cartbar');
-  bar.hidden = !(n && cur.name === 'menu');
+  bar.hidden = !(n && ['home', 'menu'].includes(cur.name));
   $('#cartbar-count').textContent = `${n} item${n === 1 ? '' : 's'}`;
   $('#cartbar-total').textContent = rs(cartSubtotal());
 }
@@ -151,17 +171,22 @@ const spinner = () => '<div class="spinner"></div>';
 function stepperHtml(id, qty, inline = false) {
   return `<div class="stepper${inline ? ' inline' : ''}"><button data-dec="${esc(id)}" aria-label="Remove one">−</button><span>${qty}</span><button data-inc="${esc(id)}" aria-label="Add one">+</button></div>`;
 }
-function itemHtml(it) {
+const ribbonOf = (it) => (it.chefFavourite ? "Chef's pick" : it.popular ? 'Bestseller' : '');
+function addHtml(it) {
   const line = cart.find((l) => l.id === it.id);
-  const off = it.available === false;
-  const tags = [it.popular && 'Popular', it.chefFavourite && "Chef's pick"].filter(Boolean).map((t) => `<span class="tag">${t}</span>`).join('');
-  const action = off ? '<button class="add" disabled>Sold out</button>' : line ? stepperHtml(it.id, line.qty) : `<button class="add" data-add="${esc(it.id)}">ADD</button>`;
-  return `<div class="item${off ? ' off' : ''}">
-    <div class="info"><span class="veg${it.veg ? '' : ' nv'}" title="${it.veg ? 'Veg' : 'Non-veg'}"></span>${tags}
-      <h3>${esc(it.name)}</h3><div class="price">${rs(it.price)}</div>
-      ${it.offer ? `<p style="color:var(--orange)">${esc(it.offer)}</p>` : ''}${it.description ? `<p>${esc(it.description)}</p>` : ''}</div>
-    <div class="pic"><img loading="lazy" src="${esc(imgOf(it))}" alt="" onerror="this.style.visibility='hidden'">${action}</div></div>`;
+  if (it.available === false) return '<button class="add" disabled>Sold out</button>';
+  return line ? stepperHtml(it.id, line.qty) : `<button class="add" data-add="${esc(it.id)}">Add</button>`;
 }
+function itemHtml(it, cls = '') {
+  const rib = ribbonOf(it);
+  return `<div class="item${it.available === false ? ' off' : ''}${cls ? ' ' + cls : ''}">
+    <div class="pic"><img loading="lazy" src="${esc(imgOf(it))}" alt="" onerror="this.style.visibility='hidden'">${rib ? `<span class="ribbon">${rib}</span>` : ''}</div>
+    <div class="info"><h3><span class="veg${it.veg ? '' : ' nv'}" title="${it.veg ? 'Veg' : 'Non-veg'}"></span>${esc(it.name)}</h3>
+      <p>${esc(it.description || it.offer || (GROUPS.find(([c]) => c === it.group) || [, ''])[1])}</p>
+      ${it.offer && it.description ? `<div class="offer">${esc(it.offer)}</div>` : ''}
+      <div class="foot"><span class="price">${rs(it.price)}</span>${addHtml(it)}</div></div></div>`;
+}
+const stripe = (title, sub = '', action = '') => `<div class="stripe"><h2>${title}</h2><i></i>${action}</div>${sub ? `<p class="stripe-sub">${sub}</p>` : ''}`;
 function bindQty(root) {
   root.querySelectorAll('[data-add]').forEach((b) => b.addEventListener('click', () => { cart.push({ id: b.dataset.add, qty: 1, note: '' }); saveCart(); route(); }));
   root.querySelectorAll('[data-inc]').forEach((b) => b.addEventListener('click', () => { const l = cart.find((x) => x.id === b.dataset.inc); if (l && l.qty < 20) l.qty++; saveCart(); route(); }));
@@ -174,7 +199,7 @@ function bindQty(root) {
 // Chrome/Edge on Android and computers offer a one-tap install (beforeinstallprompt). iPhone browsers don't,
 // so there we show the Share › Add to Home Screen steps. Hidden once the site runs from the Home Screen.
 let installEvt = null;
-window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEvt = e; if (['menu', 'profile'].includes(cur.name)) route(); });
+window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEvt = e; if (['home', 'profile'].includes(cur.name)) route(); });
 window.addEventListener('appinstalled', () => { installEvt = null; store.set('installed', true); toast('Parichayam is on your Home Screen'); route(); });
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/app/sw.js', { scope: '/app/' }).catch(() => {});
 const UA = navigator.userAgent;
@@ -211,6 +236,41 @@ function bindInstall() {
   $('#install .x')?.addEventListener('click', () => { store.set('hideInstallAt', Date.now()); $('#install').remove(); });
   view().querySelectorAll('#doinstall, #doinstall2').forEach((b) => b.addEventListener('click', doInstall));
 }
+// Offer banners: swipe, or they move on by themselves every 5 seconds.
+let bannerTimer = null;
+function bindBanners() {
+  clearInterval(bannerTimer);
+  const el = $('#banners'); if (!el) return;
+  const dots = [...view().querySelectorAll('.dots i')];
+  const at = () => Math.round(el.scrollLeft / el.clientWidth);
+  el.addEventListener('scroll', () => dots.forEach((d, i) => d.classList.toggle('on', i === at())), { passive: true });
+  if (S.banners.length > 1) bannerTimer = setInterval(() => {
+    if (!document.body.contains(el)) { clearInterval(bannerTimer); return; }
+    el.scrollTo({ left: ((at() + 1) % S.banners.length) * el.clientWidth, behavior: 'smooth' });
+  }, 5000);
+  el.querySelectorAll('[data-b]').forEach((btn) => btn.addEventListener('click', () => {
+    const a = S.banners[+btn.dataset.b]?.action || 'menu';
+    if (a === 'booking') { location.href = `https://wa.me/${R.whatsapp}?text=${encodeURIComponent('Hi, I would like to book a table / party at Parichayam.')}`; return; }
+    S.filter = a === 'combos' ? 'cb' : a.startsWith('cat/') ? a.slice(4) : 'all';
+    location.hash = '#/menu';
+  }));
+}
+// "Reorder": put a past order's dishes back in the cart (skipping any that are sold out now).
+function reorder(o) {
+  const lines = (o.items || []).filter((l) => { const m = item(l.id); return m && m.available !== false; });
+  if (!lines.length) { toast('These dishes are not available right now'); return; }
+  cart = lines.map((l) => ({ id: l.id, qty: Math.min(20, l.qty), note: l.note || '' }));
+  saveCart();
+  if (lines.length < (o.items || []).length) toast('Some dishes are sold out today and were left out');
+  location.hash = '#/cart';
+}
+function bindReorder(root) {
+  root.querySelectorAll('[data-reorder]').forEach((b) => b.addEventListener('click', (e) => {
+    e.preventDefault(); e.stopPropagation();
+    const o = (S.orders || []).find((x) => x.id === b.dataset.reorder) || (orderLive?.data?.id === b.dataset.reorder ? orderLive.data : null);
+    if (o) reorder(o);
+  }));
+}
 function pMenu() {
   setTitle(null);
   if (!S.menu) { view().innerHTML = spinner(); return; }
@@ -218,21 +278,106 @@ function pMenu() {
   const s = S.settings;
   const q = S.search.trim().toLowerCase();
   const list = S.menu.filter((m) => (S.filter === 'all' || (S.filter === 'veg' ? m.veg : S.filter === 'nonveg' ? !m.veg : m.group === S.filter))
-    && (!q || m.name.toLowerCase().includes(q)));
+    && (!q || m.name.toLowerCase().includes(q)) && (!S.best || m.popular || m.chefFavourite));
+  if (S.sort === 'low') list.sort((a, b) => a.price - b.price);
+  if (S.sort === 'high') list.sort((a, b) => b.price - a.price);
+  // Veg / non-veg mark for a category when all its dishes are one kind.
+  const dietOf = (code) => { const l = S.menu.filter((m) => m.group === code); return !l.length ? '' : l.every((m) => m.veg) ? 'v' : l.every((m) => !m.veg) ? 'n' : ''; };
+  const mark = (d) => (d ? `<span class="veg${d === 'n' ? ' nv' : ''}"></span>` : '');
   const groups = GROUPS.map(([code, label]) => [label, list.filter((m) => m.group === code)]).filter(([, l]) => l.length);
   const others = list.filter((m) => !GROUPS.some(([c]) => c === m.group));
   if (others.length) groups.push(['More', others]);
-  const chips = [['all', 'All'], ['veg', 'Pure Veg'], ['nonveg', 'Non-Veg'], ...GROUPS];
+  const combos = S.menu.filter((m) => m.group === 'cb');
+  // Home tab: offers, tiles, deals and photo rows. Menu tab: search, filters and the full list.
+  const home = cur.name !== 'menu';
+  const last = (S.orders || []).find((o) => o.status === 'COMPLETED');
+  const pic = (id) => imgOf(item(id) || { id });
+  // One tile per category that has dishes (cut-out pictures where we have them), plus Pure Veg and Full Menu.
+  const SHORT = { cb: 'Combos', rm: 'Milkshakes', dm: 'Double Shakes' };
+  const CUT = ['nvb', 'vb', 'st', 'vst', 'nvn', 'vn', 'ff', 'rm', 'dm', 'veg', 'all'];
+  const tileImg = (code, list) => (CUT.includes(code) ? `/app/tile-${code}.png?v=3` : imgOf(list.find((m) => m.imageUrl) || list[0]));
+  const tiles = GROUPS.map(([c, l]) => [SHORT[c] || l, S.menu.filter((m) => m.group === c), c]).filter(([, l]) => l.length)
+    .map(([label, l, c]) => [label, tileImg(c, l), c]);
+  if (S.menu.some((m) => m.veg)) tiles.push(['Pure Veg', tileImg('veg', S.menu.filter((m) => m.veg)), 'veg']);
+  tiles.push(['Full Menu', tileImg('all', S.menu), 'all']);
+  const avail = S.menu.filter((m) => m.available !== false);
+  const biry = avail.filter((m) => ['nvb', 'vb'].includes(m.group) && m.popular);
+  const rows = [
+    ['Combo cravings', 'All your favourites, together', combos, 'cb'],
+    ['Biryani bestsellers', 'Slow dum-cooked, loved across Angallu', biry.length ? biry : avail.filter((m) => m.group === 'nvb').slice(0, 6), 'nvb'],
+    ["Chef's favourites", 'Picked by our kitchen', avail.filter((m) => m.chefFavourite && !biry.includes(m)), 'all'],
+    ['Fast food favourites', 'Fried rice, schezwan rice and more', avail.filter((m) => m.group === 'ff').slice(0, 8), 'ff'],
+    ['Starters to share', 'Hot, spicy and made to order', avail.filter((m) => ['st', 'vst'].includes(m.group)).sort((a, b) => (b.popular ? 1 : 0) - (a.popular ? 1 : 0)).slice(0, 8), 'st'],
+    ['Noodles corner', 'Hakka, schezwan and more', avail.filter((m) => ['nvn', 'vn'].includes(m.group)).slice(0, 8), 'nvn'],
+    ['Sip &amp; chill', 'Thick shakes to finish', avail.filter((m) => ['rm', 'dm'].includes(m.group)).sort((a, b) => (b.popular ? 1 : 0) - (a.popular ? 1 : 0)).slice(0, 8), 'rm'],
+  ].filter(([, , l]) => l.length);
+  const diet = [['all', 'All', ''], ['veg', 'Veg only', 'v'], ['nonveg', 'Non-veg only', 'n']];
+  const cats = GROUPS.filter(([c]) => S.menu.some((m) => m.group === c));
+  // "Open now" line + search: pinned under the header on Home and Menu (on Menu the filters and tabs are pinned with them).
+  const searchHtml = `<div class="status"><span class="dot${open ? '' : ' closed'}"></span>${open ? `Open now${s.closeTime ? ' · till ' + time12(s.closeTime) : ''}` : `Closed now${s.openTime ? ' · opens ' + time12(s.openTime) : ''}`}</div>
+    <input class="search" id="search" type="search" placeholder="Search biryani, lollipop, oreo…" value="${esc(home ? '' : S.search)}">`;
   view().innerHTML = `${installHint()}
-    <div class="hero" style="background-image:url('/app/menu/chicken-dum-biryani.jpg')"><div><h2>Born to Biryani</h2><p>Dum-cooked to perfection · Free delivery across Angallu</p></div></div>
-    <div class="status"><span class="dot${open ? '' : ' closed'}"></span>${open ? `Open now${s.closeTime ? ' · till ' + time12(s.closeTime) : ''}` : `Closed now${s.openTime ? ' · opens ' + time12(s.openTime) : ''}`}</div>
-    <input class="search" id="search" type="search" placeholder="Search biryani, lollipop, oreo…" value="${esc(S.search)}">
-    <div class="chips">${chips.map(([k, l]) => `<button class="chip${S.filter === k ? ' on' : ''}" data-f="${k}">${l}</button>`).join('')}</div>
-    ${groups.length ? groups.map(([label, l]) => `<h2 class="group-title">${esc(label)}</h2>${l.map(itemHtml).join('')}`).join('') : '<div class="empty">No dishes match your search.</div>'}
+    ${home ? `<div class="stickybar">${searchHtml}</div>${stripe("Today's offers")}
+    <div class="banners" id="banners">${S.banners.map((b, i) => `<button class="banner" data-b="${i}" style="background-image:url('${esc(b.image)}')">
+      <div><h2>${esc(b.title)}</h2>${b.subtitle ? `<p>${esc(b.subtitle)}</p>` : ''}<span class="pill">${b.action === 'booking' ? 'Book now' : 'Order now'}</span></div></button>`).join('')}</div>
+    ${S.banners.length > 1 ? `<div class="dots">${S.banners.map((_, i) => `<i class="${i ? '' : 'on'}"></i>`).join('')}</div>` : ''}
+    ${stripe("What's your craving?")}
+    <div class="tiles">${tiles.map(([label, img, f], i) => `<button class="tile t${i % 7}${i < 2 ? ' big' : ''}${i >= 2 && i === tiles.length - 1 && (tiles.length - 2) % 3 === 1 ? ' full' : ''}" data-f="${f}" data-jump="1">${f === 'veg' ? mark('v') : mark(dietOf(f))}<b>${label}</b><img src="${esc(img)}" alt="" loading="lazy" onerror="this.style.visibility='hidden'"></button>`).join('')}</div>
+    ${last ? `${stripe('Repeat the treat?')}<div class="repeat"><img src="${esc(pic(last.items?.[0]?.id))}" alt="" onerror="this.style.visibility='hidden'">
+      <div><b>${esc(last.items?.[0]?.name || '')}${(last.items || []).length > 1 ? ` + ${last.items.length - 1} more` : ''}</b>
+      <p>${esc((last.items || []).map((i) => `${i.name} × ${i.qty}`).join(', '))}</p>
+      <div class="foot"><span>${rs(last.total)}</span><button class="btn gold" data-reorder="${esc(last.id)}">Reorder</button></div></div></div>` : ''}
+    ${S.coupons.length ? `${stripe('Steal the deal')}<div class="hscroll">${S.coupons.map((c) => `<div class="deal">
+      <div class="deal-top"><b>${c.type === 'FLAT' ? 'Save ' + rs(c.value) : esc(c.value) + '% off'}</b><span>${esc(c.code)}</span></div>
+      <div class="deal-bot"><span class="muted small">${esc(c.description || (c.minOrder ? 'On orders above ' + rs(c.minOrder) : 'On any order'))}</span>
+      ${checkout.coupon === c.code ? '<b class="ok">Applied ✓</b>' : `<button class="btn line" data-coupon="${esc(c.code)}">Apply</button>`}</div></div>`).join('')}</div>` : ''}
+    ${rows.map(([t, sub, l, f]) => `${stripe(t, sub, `<button class="link" data-f="${f}" data-jump="1">See all</button>`)}<div class="hscroll">${l.map((m) => itemHtml(m, 'wide')).join('')}</div>`).join('')}
+    <a class="btn line" href="#/menu" data-f="all" style="margin-top:22px">Browse full menu</a>` : `
+    <div class="stickybar">${searchHtml}<div class="chips">${diet.map(([k, l, d]) => `<button class="chip${S.filter === k ? ' on' : ''}" data-f="${k}">${mark(d)}${l}</button>`).join('')}
+      <button class="chip${S.best ? ' on' : ''}" id="best">★ Bestseller</button>
+      <select class="chip" id="sort" aria-label="Sort"><option value="rec">Recommended</option><option value="low">Price: low to high</option><option value="high">Price: high to low</option></select></div>
+    <div class="cattabs"><button class="${S.filter === 'all' ? 'on' : ''}" data-f="all">★ Recommended</button>${cats.map(([k, l]) => `<button class="${S.filter === k ? 'on' : ''}" data-f="${S.filter === k ? 'all' : k}">${mark(dietOf(k))}${l}</button>`).join('')}</div></div>
+    ${S.sort !== 'rec' || q ? (list.length ? `<div class="grid">${list.map((m) => itemHtml(m)).join('')}</div>` : '<div class="empty">No dishes match your search.</div>')
+      : groups.length ? groups.map(([label, l], i) => `<h2 class="group-title" id="g${i}">${esc(label)}</h2><div class="grid">${l.map((m) => itemHtml(m)).join('')}</div>`).join('') : '<div class="empty">No dishes match.</div>'}
+    ${S.sort === 'rec' && !q && groups.length > 1 ? `<button class="menu-fab" id="menufab">☰ MENU</button>
+      <div class="menu-pop" id="menupop" hidden>${groups.map(([label, l], i) => `<button data-g="${i}"><span>${esc(label)}</span><b>${l.length}</b></button>`).join('')}</div>` : ''}`}
     <p class="muted small" style="text-align:center;margin-top:24px">${esc(R.address)}<br>Call <a href="tel:${R.phone1}">${R.phone1}</a> · <a href="tel:${R.phone2}">${R.phone2}</a></p>`;
   const se = $('#search');
-  se.addEventListener('input', () => { S.search = se.value; const pos = se.selectionStart; pMenu(); const n = $('#search'); n.focus(); n.setSelectionRange(pos, pos); });
-  view().querySelectorAll('[data-f]').forEach((b) => b.addEventListener('click', () => { S.filter = b.dataset.f; pMenu(); }));
+  se.addEventListener('input', () => {
+    S.search = se.value; const pos = se.selectionStart;
+    if (home) { S.filter = 'all'; location.hash = '#/menu'; return; }
+    pMenu(); const n = $('#search'); n.focus(); n.setSelectionRange(pos, pos);
+  });
+  if (!home && S.search) { se.focus(); se.setSelectionRange(S.search.length, S.search.length); }
+  view().querySelectorAll('[data-f]').forEach((b) => b.addEventListener('click', () => {
+    S.filter = b.dataset.f;
+    if (b.dataset.jump || cur.name !== 'menu') location.hash = '#/menu'; else pMenu();
+  }));
+  view().querySelectorAll('[data-coupon]').forEach((b) => b.addEventListener('click', () => {
+    checkout.coupon = b.dataset.coupon; saveCheckout(); S.quote = null; S.quoteKey = '';
+    toast(`Coupon ${b.dataset.coupon} will be applied at checkout`); pMenu();
+  }));
+  $('#best')?.addEventListener('click', () => { S.best = !S.best; pMenu(); });
+  const so = $('#sort'); if (so) { so.value = S.sort; so.addEventListener('change', () => { S.sort = so.value; pMenu(); }); }
+  // Floating MENU button: jump to a category heading.
+  const pop = $('#menupop');
+  $('#menufab')?.addEventListener('click', (e) => { e.stopPropagation(); pop.hidden = !pop.hidden; });
+  pop?.querySelectorAll('[data-g]').forEach((b) => b.addEventListener('click', () => {
+    pop.hidden = true; const h = $('#g' + b.dataset.g); if (h) window.scrollTo({ top: h.getBoundingClientRect().top + scrollY - ($('.stickybar')?.offsetHeight || 0) - ($('.top')?.offsetHeight || 60) - 8, behavior: 'smooth' });
+  }));
+  document.addEventListener('click', () => { if (pop) pop.hidden = true; }, { once: true });
+  document.documentElement.style.setProperty('--hdr', ($('.top')?.offsetHeight || 60) + 'px');
+  // Craving tiles: pictures drop in from above, one after another, when the grid scrolls into view.
+  const tilesEl = $('.tiles');
+  if (tilesEl) {
+    tilesEl.querySelectorAll('.tile img').forEach((im, i) => im.style.setProperty('--d', `${i * 70}ms`));
+    if ('IntersectionObserver' in window) {
+      const io = new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) { tilesEl.classList.add('drop'); io.disconnect(); } }), { threshold: 0.35 });
+      io.observe(tilesEl);
+    } else tilesEl.classList.add('drop');
+  }
+  bindBanners();
+  bindReorder(view());
   bindInstall();
   bindQty(view());
 }
@@ -263,7 +408,7 @@ function pickupSlots() {
 function pCart() {
   setTitle('Your cart');
   if (!cart.length) {
-    view().innerHTML = `<div class="empty"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M6 6h15l-2 8H8L6 3H3"/></svg><h2>Your cart is empty</h2><p>Add some biryani to get started.</p><a class="btn" href="#/">Browse the menu</a></div>`;
+    view().innerHTML = `<div class="empty"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M6 6h15l-2 8H8L6 3H3"/></svg><h2>Your cart is empty</h2><p>Add some biryani to get started.</p><a class="btn" href="#/menu">Browse the menu</a></div>`;
     return;
   }
   const s = S.settings;
@@ -583,11 +728,13 @@ function pOrders() {
   if (S.user === undefined) { view().innerHTML = spinner(); return; }
   if (!S.user) { view().innerHTML = '<div class="empty"><h2>Your orders</h2><p>Log in to see and track your orders.</p><a class="btn" href="#/login/profile">Log in</a></div>'; return; }
   if (!S.orders) { view().innerHTML = spinner(); return; }
-  if (!S.orders.length) { view().innerHTML = '<div class="empty"><h2>No orders yet</h2><p>Your orders will show up here.</p><a class="btn" href="#/">Order now</a></div>'; return; }
+  if (!S.orders.length) { view().innerHTML = '<div class="empty"><h2>No orders yet</h2><p>Your orders will show up here.</p><a class="btn" href="#/menu">Order now</a></div>'; return; }
   view().innerHTML = `<h2 class="group-title" style="margin-top:4px">My orders</h2>` + S.orders.map((o) => `
     <a class="card order" href="#/order/${encodeURIComponent(o.id)}"><div class="row"><b>Order #${esc(o.number)}</b>${badge(o)}</div>
       <div class="muted small">${(o.items || []).map((i) => `${esc(i.name)} × ${i.qty}`).join(', ')}</div>
-      <div class="row small"><span class="muted">${fmtTime(o.createdAt)} · ${o.type === 'DELIVERY' ? 'Delivery' : 'Takeaway'}</span><b>${rs(o.total)}</b></div></a>`).join('');
+      <div class="row small"><span class="muted">${fmtTime(o.createdAt)} · ${o.type === 'DELIVERY' ? 'Delivery' : 'Takeaway'}</span><b>${rs(o.total)}</b></div>
+      ${['COMPLETED', 'CANCELLED'].includes(o.status) ? `<button class="btn line small-btn" data-reorder="${esc(o.id)}">↻ Reorder</button>` : ''}</a>`).join('');
+  bindReorder(view());
 }
 let orderUnsub = null, orderLive = null, track = null;
 function stopTrack() { track?.unsubs.forEach((f) => f()); track?.map?.remove(); track = null; }
@@ -662,8 +809,10 @@ function pOrder() {
       <div class="row total"><span>Total</span><span>${rs(o.total)}</span></div>
       <p class="muted small">${o.type === 'DELIVERY' ? 'Cash / UPI on delivery' : 'Pay at pickup'} · Placed ${fmtTime(o.createdAt)}</p></div>
     <div class="row" style="gap:10px"><a class="btn line" style="margin:0" href="tel:${R.phone1}">📞 Call</a><a class="btn line" style="margin:0" target="_blank" rel="noopener" href="https://wa.me/${R.whatsapp}?text=${encodeURIComponent('Hi, about my order #' + o.number)}">💬 WhatsApp</a></div>
-    ${o.status === 'PLACED' ? '<button class="btn danger" id="cancel">Cancel order</button>' : ''}`;
+    ${o.status === 'PLACED' ? '<button class="btn danger" id="cancel">Cancel order</button>' : ''}
+    ${['COMPLETED', 'CANCELLED'].includes(o.status) ? `<button class="btn" data-reorder="${esc(o.id)}">↻ Reorder</button>` : ''}`;
   orderMap(o);
+  bindReorder(view());
   $('#cancel')?.addEventListener('click', async () => {
     if (!confirm('Cancel this order?')) return;
     $('#cancel').disabled = true;

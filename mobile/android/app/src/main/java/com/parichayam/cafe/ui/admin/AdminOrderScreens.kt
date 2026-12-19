@@ -130,6 +130,7 @@ fun AdminDashboardScreen(vm: AdminViewModel, onBack: () -> Unit, onNavigate: (St
                 add(Triple(Icons.Outlined.StarOutline, "Ratings", "admin/ratings"))
                 if (user?.isAdmin == true) {
                     add(Triple(Icons.Outlined.RestaurantMenu, "Menu", "admin/menu"))
+                    add(Triple(Icons.Outlined.ViewCarousel, "Home banners", "admin/banners"))
                     add(Triple(Icons.Outlined.DeliveryDining, "Delivery partners", "admin/partners"))
                     add(Triple(Icons.Outlined.AdminPanelSettings, "Admins", "admin/admins"))
                     add(Triple(Icons.Outlined.TwoWheeler, "Delivery settings", "admin/delivery"))

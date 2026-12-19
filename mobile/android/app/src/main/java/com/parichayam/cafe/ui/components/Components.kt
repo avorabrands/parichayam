@@ -139,36 +139,31 @@ fun PriceText(value: Int, modifier: Modifier = Modifier, big: Boolean = false) {
         color = MaterialTheme.colorScheme.onSurface)
 }
 
-/** Menu row: details on the left, photo on the right with the ADD button sitting on its bottom edge. */
+/** Menu card: big dish photo with a ribbon, then name, short line, price and a solid Add button. */
 @Composable
 fun FoodRow(item: MenuItem, qty: Int, onOpen: () -> Unit, onAdd: () -> Unit, onQty: (Int) -> Unit, modifier: Modifier = Modifier) {
-    Column(modifier.fillMaxWidth()) {
-        Row(Modifier.fillMaxWidth().clickable(onClick = onOpen).padding(vertical = 14.dp), verticalAlignment = Alignment.Top) {
-            Column(Modifier.weight(1f).padding(end = 14.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    VegMark(item.veg, 15.dp)
-                    if (item.popular) { Spacer(Modifier.width(8.dp)); PopularBadge() }
-                }
-                Spacer(Modifier.height(6.dp))
-                Text(item.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Spacer(Modifier.height(4.dp))
-                PriceText(item.price)
-                if (item.offer.isNotBlank()) { Spacer(Modifier.height(8.dp)); OfferBox(item.offer) }
-                if (item.description.isNotBlank()) {
-                    Spacer(Modifier.height(8.dp))
-                    Text(item.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                } else {
-                    Spacer(Modifier.height(4.dp))
-                    Text(item.groupLabel, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-                }
+    // Full width on phones; capped on tablets so the square photo doesn't fill the whole screen.
+    Surface(color = CardColor, shape = RoundedCornerShape(20.dp), shadowElevation = 2.dp, modifier = modifier.widthIn(max = 560.dp).fillMaxWidth().padding(vertical = 8.dp)) {
+        Column(Modifier.clickable(onClick = onOpen)) {
+            Box(Modifier.fillMaxWidth().aspectRatio(1f)) {
+                FoodImage(item.image, item.name, Modifier.matchParentSize(), grey = !item.available)
+                item.ribbon()?.let { Ribbon(it, Modifier.align(Alignment.TopStart).padding(top = 14.dp)) }
             }
-            Box(Modifier.width(132.dp), contentAlignment = Alignment.TopCenter) {
-                FoodImage(item.image, item.name, Modifier.size(132.dp).clip(RoundedCornerShape(16.dp)), grey = !item.available)
-                Box(Modifier.padding(top = 112.dp)) { AddToCartControl(item, qty, onAdd, onQty) }
+            Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    VegMark(item.veg, 15.dp); Spacer(Modifier.width(8.dp))
+                    Text(item.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
+                Text(item.description.ifBlank { item.groupLabel }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
+                if (item.offer.isNotBlank()) { Spacer(Modifier.height(8.dp)); OfferBox(item.offer) }
+                Spacer(Modifier.height(12.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(rupees(item.price), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold, modifier = Modifier.weight(1f))
+                    SolidAdd(item, qty, onAdd, onQty)
+                }
             }
         }
-        Spacer(Modifier.height(18.dp))
-        HorizontalDivider(color = Hairline)
     }
 }
 

@@ -36,6 +36,8 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.parichayam.cafe.di.AppContainer
+import com.parichayam.cafe.data.model.FoodGroup
+import com.parichayam.cafe.data.model.MenuFilter
 import com.parichayam.cafe.notifications.NotificationChannels
 import com.parichayam.cafe.ui.*
 import com.parichayam.cafe.ui.admin.*
@@ -81,6 +83,7 @@ fun AppRoot(container: AppContainer, pendingIntent: MutableStateFlow<Intent?>) {
         val cart by menuVm.cart.collectAsState()
         val cartTotal by menuVm.cartTotal.collectAsState()
         val addresses by profileVm.addresses.collectAsState()
+        val homeCoupons by profileVm.coupons.collectAsState()
         val delivery by cartVm.delivery.collectAsState()
         val onboardingDone by container.prefs.onboardingDone.collectAsState(initial = null)
         val scope = rememberCoroutineScope()
@@ -183,7 +186,13 @@ fun AppRoot(container: AppContainer, pendingIntent: MutableStateFlow<Intent?>) {
                             onOpenItem = { nav.navigate("item/$it") },
                             onCategory = { f -> menuVm.filter.value = f; nav.goTab("explore") },
                             onCart = { nav.navigate("cart") },
-                            onBanner = { a -> when (a) { "booking" -> nav.navigate("booking"); "menu", "" -> nav.goTab("explore"); else -> if (a.startsWith("item/")) nav.navigate(a) else nav.goTab("explore") } },
+                            onBanner = { a -> when {
+                                a == "booking" -> nav.navigate("booking")
+                                a == "combos" -> { menuVm.filter.value = MenuFilter.COMBOS; nav.goTab("explore") }
+                                a.startsWith("cat/") -> { menuVm.filter.value = FoodGroup.from(a.removePrefix("cat/"))?.let { MenuFilter.of(it) } ?: MenuFilter.ALL; nav.goTab("explore") }
+                                a.startsWith("item/") -> nav.navigate(a)
+                                else -> { menuVm.filter.value = MenuFilter.ALL; nav.goTab("explore") }
+                            } },
                             onSeeAll = { nav.goTab("explore") },
                             contentPadding = tabPadding,
                             addresses = if (user != null) addresses else emptyList(),
@@ -191,6 +200,9 @@ fun AppRoot(container: AppContainer, pendingIntent: MutableStateFlow<Intent?>) {
                             onAddAddress = { if (user == null) nav.navigate("login") else nav.navigate("address") },
                             onTrackOrder = { nav.navigate("track/$it") },
                             onAllOrders = { nav.goTab("orders") },
+                            onReorder = { o -> cartVm.reorder(o) { nav.navigate("cart") } },
+                            coupons = homeCoupons,
+                            onApplyCoupon = { code -> cartVm.applyCoupon(code) },
                         )
                     }
                     composable("explore?focus={focus}", arguments = listOf(navArgument("focus") { type = NavType.BoolType; defaultValue = false })) { e ->
@@ -300,6 +312,7 @@ private fun androidx.navigation.NavGraphBuilder.adminGraph(nav: NavHostControlle
     composable("admin/order/{id}") { e -> val v = vm(); StaffGuard(v, onBack = back) { AdminOrderDetailScreen(v, e.arguments?.getString("id").orEmpty(), onBack = back) } }
     composable("admin/ratings") { val v = vm(); StaffGuard(v, onBack = back) { AdminRatingsScreen(v, onBack = back, onOpenOrder = { nav.navigate("admin/order/$it") }) } }
     composable("admin/bookings") { val v = vm(); StaffGuard(v, onBack = back) { AdminBookingsScreen(v, onBack = back) } }
+    composable("admin/banners") { val v = vm(); StaffGuard(v, adminOnly = true, onBack = back) { AdminBannersScreen(v, onBack = back) } }
     composable("admin/menu") { val v = vm(); StaffGuard(v, adminOnly = true, onBack = back) { AdminMenuScreen(v, onBack = back, onEdit = { id -> nav.navigate("admin/item" + (id?.let { "?id=$it" } ?: "")) }) } }
     composable("admin/item?id={id}", arguments = listOf(navArgument("id") { type = NavType.StringType; nullable = true; defaultValue = null })) { e ->
         val v = vm(); StaffGuard(v, adminOnly = true, onBack = back) { AdminItemEditScreen(v, e.arguments?.getString("id"), onBack = back) }

@@ -130,6 +130,14 @@ class AdminRepository {
         return ref.downloadUrl.await().toString()
     }
 
+    /** Home-screen offer banners for the app and website (app_settings/home). An empty list brings back the built-in ones. */
+    suspend fun saveBanners(list: List<com.parichayam.cafe.data.model.Banner>) {
+        Backend.db.collection("app_settings").document("home").set(mapOf(
+            "banners" to list.map { mapOf("title" to it.title, "subtitle" to it.subtitle, "image" to it.image, "action" to it.action) },
+            "updatedAt" to FieldValue.serverTimestamp(),
+        )).await()
+    }
+
     suspend fun saveDelivery(settings: DeliverySettings) {
         Backend.db.collection("app_settings").document("delivery").set(settings.toMap() + ("updatedAt" to FieldValue.serverTimestamp())).await()
     }
